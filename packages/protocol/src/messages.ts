@@ -23,11 +23,26 @@ export interface Seat {
   connected: boolean;
 }
 
+/**
+ * Display names: compatibility-normalised, without control, format or bidi
+ * characters, single spaces, at most NAME_MAX_LENGTH code points.
+ */
+export function cleanName(name: unknown): string {
+  const text = (typeof name === 'string' ? name : '')
+    .normalize('NFKC')
+    .replace(/\p{C}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(text).slice(0, NAME_MAX_LENGTH).join('').trim() || 'Gast';
+}
+
 /** Contents of the signed ticket the web app issues for one table. */
 export interface TicketPayload {
   pid: PlayerId;
   name: string;
   table: string;
+  /** Chip balance when the ticket was issued; lets the table turn away players who cannot afford the stake. */
+  chips: number;
   /** Epoch seconds. */
   exp: number;
 }
@@ -36,6 +51,8 @@ export interface TicketPayload {
 export interface SessionPayload {
   pid: PlayerId;
   name: string;
+  /** Epoch seconds. */
+  exp: number;
 }
 
 /** Client -> server. The acting player always comes from the verified ticket, never from the message. */

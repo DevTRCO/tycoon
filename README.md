@@ -1,13 +1,24 @@
 # Tycoon
 
-Multiplayer-Kartenspiel (Tycoon / Daifugō) mit Spielgeld.
+Multiplayer-Kartenspiel (Tycoon / Daifugō) mit Spielgeld. Chips kann man weder kaufen noch auszahlen.
 
-- `packages/engine` – Regel-Engine (reines TypeScript, mit Tests)
-- `apps/table-server` – Tisch-Server (Cloudflare Durable Object, WebSockets)
-- `apps/web` – Oberfläche (Next.js)
-- `design/` – Stil- und Kartenentwürfe
+## Aufbau
+
+| Ordner | Aufgabe |
+| --- | --- |
+| `packages/engine` | Regel-Engine: reines TypeScript, keine Abhängigkeiten |
+| `packages/protocol` | Nachrichten zwischen Browser und Tisch-Server, signierte Tickets |
+| `packages/db` | Konten, Chips-Ledger, Match-Buchung (lokal PGlite, online Neon) |
+| `apps/table-server` | Tisch-Server: Cloudflare Worker mit einem Durable Object pro Tisch |
+| `apps/web` | Oberfläche und API (Next.js): Lobby, Tisch, Konto, Rangliste |
+| `design/` | Stil- und Kartenentwürfe |
+
+Der Tisch-Server mischt, prüft jeden Zug und kennt als einziger alle Hände. Die Web-App besitzt die
+Datenbank; der Tisch-Server meldet ihr Match-Start und Ergebnis über einen signierten Aufruf.
 
 ## Lokal starten
+
+Voraussetzung: Node.js 22 oder neuer.
 
 ```bash
 npm install
@@ -23,8 +34,12 @@ npm run dev:server
 npm run dev:web
 ```
 
-Dann http://localhost:3000 öffnen. Der Tisch-Server läuft auf Port 8787;
-eine andere Adresse lässt sich über `NEXT_PUBLIC_TABLE_SERVER` setzen.
+Dann http://localhost:3000 öffnen. Beim ersten Start werden `apps/web/.env.local` und
+`apps/table-server/.dev.vars` aus den Beispieldateien angelegt. Die lokale Datenbank liegt als Datei
+unter `apps/web/.data/`; zum Zurücksetzen den Ordner löschen.
+
+Für ein Spiel zu zweit auf einem Rechner: einen privaten Raum öffnen und den Link in einem zweiten
+Browser-Profil oder privaten Fenster aufrufen.
 
 ## Prüfen
 
@@ -35,3 +50,19 @@ npm test
 ```bash
 npm run typecheck
 ```
+
+End-to-End-Tests gegen einen laufenden Tisch-Server (ohne `WEB_ORIGIN`, also ohne Chips):
+
+```bash
+E2E_SERVER=ws://localhost:8787 npx vitest run apps/table-server
+```
+
+## Online stellen
+
+Noch nicht eingerichtet. Benötigt werden:
+
+- **Neon**: Verbindungs-URL als `DATABASE_URL` in Vercel. Die Tabellen legt die App beim ersten Zugriff an.
+- **Cloudflare**: `npx wrangler deploy` in `apps/table-server`, danach `TICKET_SECRET` und `WEB_ORIGIN`
+  (Adresse der Vercel-App) als Secrets setzen.
+- **Vercel**: Projekt mit Root `apps/web`; `TICKET_SECRET` (derselbe Wert wie bei Cloudflare, lang und
+  zufällig), `DATABASE_URL` und `NEXT_PUBLIC_TABLE_SERVER` (`wss://…workers.dev`) setzen.

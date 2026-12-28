@@ -386,6 +386,29 @@ export async function refundMatch(db: Db, matchId: string): Promise<{ ok: boolea
   });
 }
 
+/**
+ * Safety net for matches that were debited but whose table never reported back
+ * (table server reset, lost response). Refunds every match that has been
+ * 'started' for longer than `olderThanMs`. Returns the number of refunds.
+ */
+export async function refundStaleMatches(
+  db: Db,
+  olderThanMs: number = 2 * 60 * 60 * 1000,
+  now: number = Date.now(),
+): Promise<number> {
+  const cutoff = new Date(now - olderThanMs);
+  const stale = await db.orm
+    .select({ id: matches.id })
+    .from(matches)
+    .where(and(eq(matches.status, 'started'), lte(matches.createdAt, cutoff)))
+    .limit(50);
+  let refunded = 0;
+  for (const { id } of stale) {
+    if ((await refundMatch(db, id)).ok) refunded += 1;
+  }
+  return refunded;
+}
+
 /** Richest first; ties by wins, then by account age. `limit` is clamped to 1..100 (default 20). */
 export async function leaderboard(db: Db, limit: number = 20): Promise<LeaderboardEntry[]> {
   if (!Number.isFinite(limit)) throw new TypeError('@tycoon/db: limit must be a number');

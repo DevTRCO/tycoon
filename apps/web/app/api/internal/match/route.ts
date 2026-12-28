@@ -8,7 +8,10 @@ import { db, secret } from '../../../../lib/server';
  * without the shared secret nobody can book chips.
  */
 export async function POST(request: NextRequest) {
-  const call = await verifyToken<MatchCall & { exp?: number }>(await request.text(), secret());
+  if (Number(request.headers.get('content-length') ?? 0) > 4000) {
+    return NextResponse.json({ ok: false, error: 'tooLarge' } satisfies MatchCallResult, { status: 413 });
+  }
+  const call = await verifyToken<MatchCall & { exp?: number }>(await request.text(), secret(), 'match');
   if (!call || typeof call.exp !== 'number') {
     return NextResponse.json({ ok: false, error: 'unauthorized' } satisfies MatchCallResult, { status: 401 });
   }

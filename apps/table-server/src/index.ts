@@ -18,8 +18,8 @@ import {
   CLOSE_NO_SEAT,
   CLOSE_REPLACED,
   MAX_SEATS,
-  NAME_MAX_LENGTH,
   TABLE_ID_PATTERN,
+  cleanName,
   parseStake,
   signToken,
   verifyToken,
@@ -63,15 +63,29 @@ interface TableData {
   deadline: number | null;
   /** Public tables start on their own a little after the last player joined. */
   autoStartAt: number | null;
+  openedAt: number;
+  /** When the game state last changed; turn timers count from here, so reconnecting cannot reset them. */
+  clock: number;
+  /** When the pending alarm is meant to fire. */
+  alarmAt: number | null;
+  /** Match ids whose antes may have been debited without a match to show for it. */
+  refunds: string[];
+  settleAttempts: number;
+  /** Since when no human has been connected, if so. */
+  emptySince: number | null;
 }
 
 const BOT_DELAY_MS = 1100;
-const AWAY_DELAY_MS = 2500;
+/** How long a disconnected player's turn waits for them to come back. */
+const AWAY_GRACE_MS = 10_000;
 const FAST_DELAY_MS = 150;
 const TURN_TIME_MS = 30_000;
 const ROUND_PAUSE_MS = 15_000;
 const AUTO_START_MS = 15_000;
+/** New joiners cannot push a public table's start back further than this. */
+const AUTO_START_MAX_MS = 45_000;
 const SETTLE_RETRY_MS = 5_000;
+const SETTLE_RETRY_MAX_MS = 5 * 60_000;
 const EMPTY_TABLE_TTL_MS = 60_000;
 const BOT_NAMES = ['Mika', 'Juno', 'Raban'];
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -116,6 +130,11 @@ export class Lobby extends DurableObject<Env> {
   async quick(stake: Stake): Promise<string> {
     const open = await this.open();
     const fresh = Date.now() - 2 * 60_000;
+    const stale = Object.keys(open).filter((id) => open[id]!.at <= fresh);
+    if (stale.length) {
+      for (const id of stale) delete open[id];
+      await this.ctx.storage.put('open', open);
+    }
     const best = Object.entries(open)
       .filter(([, t]) => t.stake === stake && t.humans < MAX_SEATS && t.at > fresh)
       .sort((a, b) => b[1].humans - a[1].humans)[0];
@@ -128,19 +147,23 @@ function newCode(length: number): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
-function cleanName(name: unknown): string {
-  return (typeof name === 'string' ? name : '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX_LENGTH) || 'Gast';
-}
-
 const pidOf = (ws: WebSocket): PlayerId | undefined =>
   (ws.deserializeAttachment() as { pid?: PlayerId } | null)?.pid;
 
 /** One instance per table. Holds the authoritative match and talks to players over WebSockets. */
 export class Table extends DurableObject<Env> {
   private data: TableData | null = null;
+  /** True while the antes are being debited; the seating must not change during that call. */
+  private starting = false;
 
   private async load(): Promise<TableData | null> {
-    this.data ??= (await this.ctx.storage.get<TableData>('table')) ?? null;
+    if (!this.data) {
+      const stored = await this.ctx.storage.get<TableData>('table');
+      // Defaults keep tables readable that were stored by an older version.
+      this.data = stored
+        ? { ...stored, refunds: stored.refunds ?? [], settleAttempts: stored.settleAttempts ?? 0, clock: stored.clock ?? Date.now(), openedAt: stored.openedAt ?? Date.now(), alarmAt: stored.alarmAt ?? null, emptySince: stored.emptySince ?? null }
+        : null;
+    }
     return this.data;
   }
 
@@ -153,7 +176,7 @@ export class Table extends DurableObject<Env> {
     const url = new URL(request.url);
     const tableId = url.pathname.split('/').pop()!;
     const secret = this.env.TICKET_SECRET;
-    const ticket = secret ? await verifyToken<TicketPayload>(url.searchParams.get('ticket'), secret) : null;
+    const ticket = secret ? await verifyToken<TicketPayload>(url.searchParams.get('ticket'), secret, 'ticket') : null;
     if (!ticket || ticket.table !== tableId || typeof ticket.pid !== 'string' || !ticket.pid) {
       return this.reject('badTicket', CLOSE_BAD_TICKET);
     }
@@ -161,12 +184,17 @@ export class Table extends DurableObject<Env> {
     const name = cleanName(ticket.name);
 
     let data = await this.load();
+    // With chips enabled, nobody sits down at a table they cannot afford.
+    const affords = (stake: Stake) => !this.env.WEB_ORIGIN || (typeof ticket.chips === 'number' && ticket.chips >= stake);
+    const now = Date.now();
     if (!data) {
       const visibility: Visibility = url.searchParams.get('v') === 'public' ? 'public' : 'private';
+      const stake = parseStake(url.searchParams.get('stake'));
+      if (!affords(stake)) return this.reject('noChips', CLOSE_NO_SEAT);
       data = {
         id: tableId,
         visibility,
-        stake: parseStake(url.searchParams.get('stake')),
+        stake,
         hostId: pid,
         humans: [{ id: pid, name }],
         bots: [],
@@ -175,17 +203,26 @@ export class Table extends DurableObject<Env> {
         settled: false,
         net: null,
         deadline: null,
-        autoStartAt: visibility === 'public' ? Date.now() + AUTO_START_MS : null,
+        autoStartAt: visibility === 'public' ? now + AUTO_START_MS : null,
+        openedAt: now,
+        clock: now,
+        alarmAt: null,
+        refunds: [],
+        settleAttempts: 0,
+        emptySince: null,
       };
       this.data = data;
     } else {
       const seat = data.humans.find((h) => h.id === pid);
       if (seat) seat.name = name;
-      else if (data.match) return this.reject('inProgress', CLOSE_NO_SEAT);
+      else if (data.match || this.starting) return this.reject('inProgress', CLOSE_NO_SEAT);
       else if (data.humans.length >= MAX_SEATS) return this.reject('full', CLOSE_NO_SEAT);
+      else if (!affords(data.stake)) return this.reject('noChips', CLOSE_NO_SEAT);
       else {
         data.humans.push({ id: pid, name });
-        if (data.visibility === 'public') data.autoStartAt = Date.now() + AUTO_START_MS;
+        if (data.visibility === 'public') {
+          data.autoStartAt = Math.min(now + AUTO_START_MS, Math.max(data.openedAt + AUTO_START_MAX_MS, now + 1000));
+        }
       }
     }
 
@@ -200,7 +237,7 @@ export class Table extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ pid });
 
-    if (!data.match && data.visibility === 'public' && data.humans.length === MAX_SEATS) {
+    if (!data.match && !this.starting && data.visibility === 'public' && data.humans.length === MAX_SEATS) {
       await this.start(data);
     } else {
       await this.afterChange(data, []);
@@ -228,12 +265,19 @@ export class Table extends DurableObject<Env> {
     // A newer connection of the same player took over.
     if (this.connected(ws).has(pid)) return;
 
-    if (!data.match) {
+    if (!data.match && !this.starting) {
       // Leaving the room frees the seat.
       data.humans = data.humans.filter((h) => h.id !== pid);
       if (data.humans.length === 0) return this.destroy(data);
       if (data.hostId === pid) data.hostId = data.humans[0]!.id;
+    } else if (data.hostId === pid) {
+      // The host left mid-match: somebody who is still here takes over, so the table can be reopened later.
+      const here = this.connected(ws);
+      const next = data.humans.find((h) => here.has(h.id));
+      if (next) data.hostId = next.id;
     }
+    // While a start is in flight it reports the new state itself once it is done.
+    if (this.starting) return;
     await this.afterChange(data, [], ws);
   }
 
@@ -260,15 +304,18 @@ export class Table extends DurableObject<Env> {
 
     if (msg.type === 'rematch') {
       if (match.phase !== 'matchEnd' || !data.settled) return this.send(ws, { type: 'error', code: 'wrongPhase' });
-      if (pid !== data.hostId) return this.send(ws, { type: 'error', code: 'notHost' });
       // Back to the room; players who already left lose their seat.
       const here = this.connected();
+      if (pid !== data.hostId && here.has(data.hostId)) return this.send(ws, { type: 'error', code: 'notHost' });
+      data.hostId = pid;
       data.humans = data.humans.filter((h) => here.has(h.id));
       data.bots = [];
       data.match = null;
       data.matchId = null;
       data.net = null;
       data.settled = false;
+      data.settleAttempts = 0;
+      data.openedAt = data.clock = Date.now();
       data.autoStartAt = data.visibility === 'public' ? Date.now() + AUTO_START_MS : null;
       return this.afterChange(data, []);
     }
@@ -286,29 +333,56 @@ export class Table extends DurableObject<Env> {
   // ---- match lifecycle ----------------------------------------------------
 
   private async start(data: TableData, requester?: WebSocket): Promise<void> {
+    // One start at a time: a second click or the auto-start alarm must not debit the antes again.
+    if (this.starting || data.match) return;
+    this.starting = true;
+    try {
+      await this.startLocked(data, requester);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async startLocked(data: TableData, requester?: WebSocket): Promise<void> {
+    await this.flushRefunds(data);
     const bots = BOT_NAMES.slice(0, MAX_SEATS - data.humans.length).map((name, i) => ({ id: `bot-${i + 1}`, name }));
     const players = [
       ...data.humans.map((h) => ({ id: h.id, bot: false })),
       ...bots.map((b) => ({ id: b.id, bot: true })),
     ];
     const matchId = crypto.randomUUID();
+    /** Back to the room after a failed start. Returns false if nobody is left. */
+    const backToRoom = (): boolean => {
+      // Seats were frozen during the call; players who left meanwhile go now.
+      const here = this.connected();
+      data.humans = data.humans.filter((h) => here.has(h.id));
+      if (data.humans.length === 0) return false;
+      if (!here.has(data.hostId)) data.hostId = data.humans[0]!.id;
+      const now = Date.now();
+      data.openedAt = now;
+      data.autoStartAt = data.visibility === 'public' ? now + AUTO_START_MS : null;
+      return true;
+    };
 
     if (this.env.WEB_ORIGIN) {
+      // Until the debit is known to have produced a running match, this id is owed a refund.
+      data.refunds.push(matchId);
+      await this.ctx.storage.put('table', data);
       let result: MatchCallResult;
       try {
         result = await this.callWeb({ kind: 'start', matchId, tableId: data.id, ante: data.stake, players });
       } catch (error) {
+        // Outcome unknown (the debit may have gone through): ask for the antes back.
         console.error('start: chips call failed', error);
+        await this.flushRefunds(data);
         if (requester) this.send(requester, { type: 'error', code: 'chipsUnavailable' });
-        data.autoStartAt = data.visibility === 'public' ? Date.now() + AUTO_START_MS : null;
-        return this.afterChange(data, []);
+        return backToRoom() ? this.afterChange(data, []) : this.destroy(data);
       }
+      data.refunds = data.refunds.filter((id) => id !== matchId);
       if (!result.ok) {
+        // Nobody was debited.
         const broke = new Set(result.broke ?? []);
-        if (broke.size === 0) {
-          if (requester) this.send(requester, { type: 'error', code: 'chipsUnavailable' });
-          return;
-        }
+        if (broke.size === 0 && requester) this.send(requester, { type: 'error', code: 'chipsUnavailable' });
         for (const ws of this.ctx.getWebSockets()) {
           const id = pidOf(ws);
           if (!id || !broke.has(id)) continue;
@@ -317,10 +391,7 @@ export class Table extends DurableObject<Env> {
           ws.close(CLOSE_NO_SEAT, 'noChips');
         }
         data.humans = data.humans.filter((h) => !broke.has(h.id));
-        if (data.humans.length === 0) return this.destroy(data);
-        if (broke.has(data.hostId)) data.hostId = data.humans[0]!.id;
-        data.autoStartAt = data.visibility === 'public' ? Date.now() + AUTO_START_MS : null;
-        return this.afterChange(data, []);
+        return backToRoom() ? this.afterChange(data, []) : this.destroy(data);
       }
     }
 
@@ -328,13 +399,33 @@ export class Table extends DurableObject<Env> {
     data.matchId = matchId;
     data.match = createMatch({ players: shuffle(players, rng).map((p) => p.id) }, rng);
     data.settled = false;
+    data.settleAttempts = 0;
     data.net = null;
     data.autoStartAt = null;
+    data.clock = Date.now();
+    // If everybody left while the antes were being debited, the bots play it out.
+    const here = this.connected();
+    if (!here.has(data.hostId)) data.hostId = data.humans.find((h) => here.has(h.id))?.id ?? data.hostId;
     await this.afterChange(data, []);
+  }
+
+  /** Asks the web app to give antes back for match ids that never became a settled match. Best effort. */
+  private async flushRefunds(data: TableData): Promise<void> {
+    if (!this.env.WEB_ORIGIN) data.refunds = [];
+    for (const matchId of [...data.refunds]) {
+      try {
+        // Any answer settles it: refunded, or there was nothing to refund.
+        await this.callWeb({ kind: 'refund', matchId });
+        data.refunds = data.refunds.filter((id) => id !== matchId);
+      } catch (error) {
+        console.error('refund: chips call failed', error);
+      }
+    }
   }
 
   private async advance(data: TableData, result: Extract<Result, { ok: true }>): Promise<void> {
     data.match = result.state;
+    data.clock = Date.now();
     if (result.state.phase === 'matchEnd') await this.settle(data);
     await this.afterChange(data, result.events);
   }
@@ -348,11 +439,18 @@ export class Table extends DurableObject<Env> {
     }
     try {
       const result = await this.callWeb({ kind: 'settle', matchId: data.matchId, standings: standings(data.match) });
-      if (!result.ok) console.error('settle: rejected', result.error);
-      data.net = result.ok ? (result.net ?? null) : null;
+      if (result.ok) {
+        data.net = result.net ?? null;
+      } else if (result.error !== 'refunded') {
+        // The result cannot be booked; give everybody their ante back rather than keep it.
+        console.error('settle: rejected', result.error);
+        data.refunds.push(data.matchId);
+        await this.flushRefunds(data);
+      }
       data.settled = true;
     } catch (error) {
-      // Leave unsettled; the alarm retries.
+      // Leave unsettled; the alarm retries with growing pauses.
+      data.settleAttempts += 1;
       console.error('settle: chips call failed', error);
     }
   }
@@ -360,7 +458,7 @@ export class Table extends DurableObject<Env> {
   private async callWeb(call: MatchCall): Promise<MatchCallResult> {
     const secret = this.env.TICKET_SECRET;
     if (!secret || !this.env.WEB_ORIGIN) throw new Error('Chips backend not configured');
-    const token = await signToken({ ...call, exp: Math.floor(Date.now() / 1000) + 30 }, secret);
+    const token = await signToken({ ...call, exp: Math.floor(Date.now() / 1000) + 30 }, secret, 'match');
     const response = await fetch(`${this.env.WEB_ORIGIN}/api/internal/match`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
@@ -374,10 +472,16 @@ export class Table extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const data = await this.load();
     if (!data) return;
+    // An alarm that was already queued when a move rescheduled it must not act early.
+    if (data.alarmAt && Date.now() < data.alarmAt - 250) {
+      await this.ctx.storage.setAlarm(data.alarmAt);
+      return;
+    }
     const here = this.connected();
     const match = data.match;
 
     if (!match) {
+      if (this.starting) return;
       if (here.size === 0) return this.destroy(data);
       if (data.visibility === 'public') return this.start(data);
       return;
@@ -395,11 +499,14 @@ export class Table extends DurableObject<Env> {
     if (match.phase === 'roundEnd') {
       result = startNextRound(match, rng);
     } else {
-      const away = (id: PlayerId) => this.isBot(data, id) || !here.has(id);
       const actor =
         match.phase === 'play'
           ? match.turn
-          : (match.pendingGives.find((g) => away(g.from)) ?? match.pendingGives[0])?.from;
+          : (
+              match.pendingGives.find((g) => this.isBot(data, g.from)) ??
+              match.pendingGives.find((g) => !here.has(g.from)) ??
+              match.pendingGives[0]
+            )?.from;
       // Players who are away or out of time are played by the bot logic.
       const action = actor ? chooseBotAction(match, actor) : null;
       result = action ? applyAction(match, action) : null;
@@ -471,45 +578,57 @@ export class Table extends DurableObject<Env> {
   private async schedule(data: TableData, here: Set<PlayerId>): Promise<void> {
     const match = data.match;
     const now = Date.now();
-    let delay: number | null = null;
+    // Timers run from the last change of the game itself, not from the last connect or disconnect.
+    const due = (ms: number) => Math.max(now + 50, data.clock + ms);
+    const human = (ids: PlayerId[]): [number, boolean] =>
+      ids.some((id) => here.has(id))
+        ? [due(TURN_TIME_MS), true]
+        : [Math.min(due(TURN_TIME_MS), now + AWAY_GRACE_MS), false];
+    let at: number | null = null;
     let visible = false;
+    if (here.size === 0) data.emptySince ??= now;
+    else data.emptySince = null;
 
     if (!match) {
       if (data.visibility === 'public' && data.autoStartAt) {
-        delay = Math.max(500, data.autoStartAt - now);
+        at = Math.max(now + 500, data.autoStartAt);
         visible = true;
       }
-    } else {
-      // Nobody is watching: finish the match quickly so the chips get booked.
-      const fast = here.size === 0;
-      const away = (id: PlayerId) => this.isBot(data, id) || !here.has(id);
-      if (match.phase === 'play' && match.turn) {
-        if (away(match.turn)) delay = fast ? FAST_DELAY_MS : this.isBot(data, match.turn) ? BOT_DELAY_MS : AWAY_DELAY_MS;
-        else [delay, visible] = [TURN_TIME_MS, true];
-      } else if (match.phase === 'exchange') {
-        if (match.pendingGives.some((g) => away(g.from))) delay = fast ? FAST_DELAY_MS : BOT_DELAY_MS;
-        else [delay, visible] = [TURN_TIME_MS, true];
-      } else if (match.phase === 'roundEnd') {
-        [delay, visible] = [fast ? FAST_DELAY_MS : ROUND_PAUSE_MS, !fast];
-      } else if (!data.settled) {
-        delay = SETTLE_RETRY_MS;
-      } else if (fast) {
-        delay = EMPTY_TABLE_TTL_MS;
-      }
+    } else if (here.size === 0 && match.phase !== 'matchEnd') {
+      // Nobody is here. Wait a moment in case it was just a reload; after that,
+      // finish the match quickly so the chips get booked.
+      const waitUntil = data.emptySince! + AWAY_GRACE_MS;
+      at = now >= waitUntil - 50 ? now + FAST_DELAY_MS : waitUntil;
+    } else if (match.phase === 'play' && match.turn) {
+      if (this.isBot(data, match.turn)) at = due(BOT_DELAY_MS);
+      else [at, visible] = human([match.turn]);
+    } else if (match.phase === 'exchange') {
+      const givers = match.pendingGives.map((g) => g.from);
+      if (givers.some((id) => this.isBot(data, id))) at = due(BOT_DELAY_MS);
+      else [at, visible] = human(givers);
+    } else if (match.phase === 'roundEnd') {
+      [at, visible] = [due(ROUND_PAUSE_MS), true];
+    } else if (!data.settled) {
+      at = now + Math.min(SETTLE_RETRY_MAX_MS, SETTLE_RETRY_MS * 2 ** Math.min(data.settleAttempts, 10));
+    } else if (here.size === 0) {
+      at = now + EMPTY_TABLE_TTL_MS;
     }
 
-    const at = delay === null ? null : now + delay;
     data.deadline = visible ? at : null;
+    data.alarmAt = at;
     await this.ctx.storage.put('table', data);
     if (at === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(at);
   }
 
   private async destroy(data: TableData): Promise<void> {
-    await this.reportToLobby(data, 0);
+    // Forget the table first: the calls below let other requests in, and a player
+    // arriving meanwhile must find a clean slate rather than a table about to vanish.
+    this.data = null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    this.data = null;
+    await this.flushRefunds(data);
+    await this.reportToLobby(data, 0);
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {

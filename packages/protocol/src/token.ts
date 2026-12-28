@@ -31,19 +31,23 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
   ]);
 }
 
-export async function signToken(payload: object, secret: string): Promise<string> {
-  const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
+/** What a token may be used for. A token of one kind is never accepted as another. */
+export type TokenType = 'session' | 'ticket' | 'match';
+
+export async function signToken(payload: object, secret: string, typ: TokenType): Promise<string> {
+  const body = toBase64Url(encoder.encode(JSON.stringify({ ...payload, typ })));
   const signature = await crypto.subtle.sign('HMAC', await hmacKey(secret), encoder.encode(body));
   return `${body}.${toBase64Url(new Uint8Array(signature))}`;
 }
 
 /**
- * Returns the payload if the signature is valid and, when the payload carries
+ * Returns the payload if the signature is valid, the token is of kind `typ` and, when the payload carries
  * `exp` (epoch seconds), it has not expired. Otherwise null.
  */
 export async function verifyToken<T extends object>(
   token: string | null | undefined,
   secret: string,
+  typ: TokenType,
   now: number = Date.now(),
 ): Promise<T | null> {
   if (!token || token.length > 2000) return null;
@@ -55,8 +59,9 @@ export async function verifyToken<T extends object>(
   const valid = await crypto.subtle.verify('HMAC', await hmacKey(secret), signatureBytes, encoder.encode(body));
   if (!valid) return null;
   try {
-    const payload = JSON.parse(decoder.decode(bodyBytes)) as T & { exp?: unknown };
+    const payload = JSON.parse(decoder.decode(bodyBytes)) as T & { exp?: unknown; typ?: unknown };
     if (typeof payload !== 'object' || payload === null) return null;
+    if (payload.typ !== typ) return null;
     if ('exp' in payload && (typeof payload.exp !== 'number' || payload.exp * 1000 < now)) return null;
     return payload;
   } catch {

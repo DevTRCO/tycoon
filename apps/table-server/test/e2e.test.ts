@@ -13,7 +13,7 @@ type Lobby = Extract<ServerMessage, { type: 'lobby' }>;
 type State = Extract<ServerMessage, { type: 'state' }>;
 
 async function ticket(pid: string, table: string, secret = SECRET, ttl = 60) {
-  return signToken({ pid, name: pid, table, exp: Math.floor(Date.now() / 1000) + ttl }, secret);
+  return signToken({ pid, name: pid, table, chips: 10_000, exp: Math.floor(Date.now() / 1000) + ttl }, secret, 'ticket');
 }
 
 class Client {
@@ -84,6 +84,9 @@ describe.skipIf(!SERVER)('table server', () => {
       await ticket('mallory-1', id, 'some-other-secret-that-is-long'),
       await ticket('mallory-2', id, SECRET, -10),
       await ticket('mallory-3', 'OTHERTABLE'),
+      // A session cookie or an internal call token is not a ticket.
+      await signToken({ pid: 'mallory-4', name: 'm', table: id, chips: 1, exp: Math.floor(Date.now() / 1000) + 60 }, SECRET, 'session'),
+      await signToken({ pid: 'mallory-5', name: 'm', table: id, chips: 1, exp: Math.floor(Date.now() / 1000) + 60 }, SECRET, 'match'),
     ];
     for (const token of cases) {
       const c = await Client.join('x', id, '', token);

@@ -13,6 +13,7 @@ export {
   leaderboard,
   refillIfBroke,
   refundMatch,
+  refundStaleMatches,
   settleMatch,
   startMatch,
 } from './ops';
