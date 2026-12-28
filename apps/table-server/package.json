@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node ../../scripts/ensure-env.mjs",
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@tycoon/engine": "*"
+    "@tycoon/engine": "*",
+    "@tycoon/protocol": "*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250601.0",

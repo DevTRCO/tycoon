@@ -1,9 +1,26 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
+import { parseStake } from '@tycoon/protocol';
 import { Table } from '../../../components/Table';
 
-export default function TablePage() {
+function TableRoute() {
   const { id } = useParams<{ id: string }>();
-  return <Table tableId={id} />;
+  const query = useSearchParams();
+  return (
+    <Table
+      tableId={id}
+      visibility={query.get('v') === 'public' ? 'public' : 'private'}
+      stake={parseStake(query.get('stake'))}
+    />
+  );
+}
+
+export default function TablePage() {
+  return (
+    <Suspense>
+      <TableRoute />
+    </Suspense>
+  );
 }

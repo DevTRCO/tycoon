@@ -2,21 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerId } from '@tycoon/engine';
-import type { ClientMessage, ServerMessage } from '../../table-server/src/protocol';
+import type { ClientMessage, RejectReason, ServerMessage, Stake, Visibility } from '@tycoon/protocol';
+import { WS_SERVER } from '../lib/config';
 
 export type TableState = Extract<ServerMessage, { type: 'state' }>;
+export type LobbyState = Extract<ServerMessage, { type: 'lobby' }>;
 export type Connection = 'connecting' | 'open' | 'closed';
-
-const SERVER = process.env.NEXT_PUBLIC_TABLE_SERVER ?? 'ws://localhost:8787';
-
-function playerId(): string {
-  let id = localStorage.getItem('tycoon.pid');
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem('tycoon.pid', id);
-  }
-  return id;
-}
 
 /** Tracks who passed in the current trick, derived from the event stream. */
 function nextPassed(prev: PlayerId[], events: GameEvent[]): PlayerId[] {
@@ -29,22 +20,49 @@ function nextPassed(prev: PlayerId[], events: GameEvent[]): PlayerId[] {
   return passed;
 }
 
-export function useTable(tableId: string) {
+export function useTable(tableId: string, create: { visibility: Visibility; stake: Stake }) {
   const [state, setState] = useState<TableState | null>(null);
+  const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
+  const [needsName, setNeedsName] = useState(false);
+  const [rejected, setRejected] = useState<RejectReason | null>(null);
   const [passed, setPassed] = useState<PlayerId[]>([]);
   const [events, setEvents] = useState<{ key: number; list: GameEvent[] }>({ key: 0, list: [] });
   const [error, setError] = useState<{ key: number; code: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const socket = useRef<WebSocket | null>(null);
+  const { visibility, stake } = create;
 
   useEffect(() => {
     let disposed = false;
+    let done = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let counter = 0;
 
-    const connect = () => {
-      const name = localStorage.getItem('tycoon.name') ?? 'Gast';
-      const url = `${SERVER}/table/${encodeURIComponent(tableId)}?pid=${playerId()}&name=${encodeURIComponent(name)}`;
+    const again = (ms: number) => {
+      if (disposed || done) return;
+      setConnection('closed');
+      retry = setTimeout(connect, ms);
+    };
+
+    const connect = async () => {
+      let ticket: string;
+      try {
+        const response = await fetch(`/api/ticket?table=${encodeURIComponent(tableId)}`);
+        if (disposed) return;
+        if (response.status === 401) {
+          done = true;
+          setNeedsName(true);
+          return;
+        }
+        if (!response.ok) throw new Error(String(response.status));
+        ticket = ((await response.json()) as { ticket: string }).ticket;
+      } catch {
+        return again(2500);
+      }
+      if (disposed) return;
+
+      const url = `${WS_SERVER}/table/${encodeURIComponent(tableId)}?ticket=${ticket}&v=${visibility}&stake=${stake}`;
       const ws = new WebSocket(url);
       socket.current = ws;
       ws.onopen = () => setConnection('open');
@@ -52,31 +70,44 @@ export function useTable(tableId: string) {
         const msg = JSON.parse(String(message.data)) as ServerMessage;
         if (msg.type === 'error') {
           setError({ key: ++counter, code: msg.code });
-          return;
+        } else if (msg.type === 'rejected') {
+          if (msg.reason === 'badTicket') return; // The ticket expired; reconnecting fetches a new one.
+          done = true;
+          setRejected(msg.reason);
+          ws.close();
+        } else if (msg.type === 'lobby') {
+          setLobby(msg);
+          setState(null);
+          setPassed([]);
+        } else {
+          setState(msg);
+          setLobby(null);
+          setPassed((prev) => (msg.events.length ? nextPassed(prev, msg.events) : prev));
+          if (msg.events.length) setEvents({ key: ++counter, list: msg.events });
         }
-        setState(msg);
-        // A fresh connection starts without events; nobody has visibly passed then.
-        setPassed((prev) => (msg.events.length ? nextPassed(prev, msg.events) : prev));
-        if (msg.events.length) setEvents({ key: ++counter, list: msg.events });
       };
-      ws.onclose = () => {
-        if (disposed) return;
-        setConnection('closed');
-        retry = setTimeout(connect, 1500);
-      };
+      ws.onclose = () => again(1500);
     };
-    connect();
+    void connect();
 
     return () => {
       disposed = true;
       clearTimeout(retry);
       socket.current?.close();
     };
-  }, [tableId]);
+  }, [tableId, visibility, stake, attempt]);
 
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
   }, []);
 
-  return { state, connection, passed, events, error, send };
+  /** Call after the guest session was created to try again. */
+  const rejoin = useCallback(() => {
+    setNeedsName(false);
+    setRejected(null);
+    setConnection('connecting');
+    setAttempt((n) => n + 1);
+  }, []);
+
+  return { state, lobby, connection, needsName, rejected, passed, events, error, send, rejoin };
 }

@@ -10,7 +10,10 @@ import {
   type PlayerId,
   type Title,
 } from '@tycoon/engine';
+import type { Stake, Visibility } from '@tycoon/protocol';
+import { chips } from '../lib/config';
 import { CardBack, CardMotifs, CardView } from './CardView';
+import { NameGate, Rejected, Room } from './Room';
 import { useTable, type TableState } from './useTable';
 
 const TITLE_LABEL: Record<Title, string> = {
@@ -31,6 +34,8 @@ const ERROR_TEXT: Record<string, string> = {
   wrongPhase: 'Gerade nicht möglich',
   nothingToGive: 'Du musst nichts abgeben',
   badMessage: 'Ungültige Anfrage',
+  notHost: 'Das kann nur der Host',
+  chipsUnavailable: 'Chips konnten nicht gebucht werden',
 };
 
 function useNow(active: boolean): number {
@@ -58,12 +63,14 @@ function bannerFor(events: GameEvent[], nameOf: (id: PlayerId) => string): strin
   return null;
 }
 
-export function Table({ tableId }: { tableId: string }) {
-  const { state, connection, passed, events, error, send } = useTable(tableId);
+export function Table(props: { tableId: string; visibility: Visibility; stake: Stake }) {
+  const { tableId, visibility, stake } = props;
+  const create = useMemo(() => ({ visibility, stake }), [visibility, stake]);
+  const { state, lobby, connection, needsName, rejected, passed, events, error, send, rejoin } = useTable(tableId, create);
   const [selected, setSelected] = useState<string[]>([]);
   const [banner, setBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const now = useNow(!!state?.deadline);
+  const now = useNow(!!(state?.deadline ?? lobby?.deadline));
 
   const nameOf = useMemo(() => {
     const names = new Map(state?.seats.map((s) => [s.id, s.name]));
@@ -93,6 +100,9 @@ export function Table({ tableId }: { tableId: string }) {
     return () => clearTimeout(timer);
   }, [error]);
 
+  if (needsName) return <NameGate onDone={rejoin} />;
+  if (rejected) return <Rejected reason={rejected} onRetry={rejoin} />;
+  if (lobby) return <Room lobby={lobby} now={now} send={send} chipsError={error?.code === 'chipsUnavailable'} />;
   if (!state) {
     return (
       <main className="stage center">
@@ -149,6 +159,7 @@ export function Table({ tableId }: { tableId: string }) {
           Tycoon
         </Link>
         <div className="chips">
+          <span className="chip">Einsatz {chips(state.stake)}</span>
           <span className="chip">Runde {view.round}/{view.rules.rounds}</span>
           {view.revolution && <span className="chip hot">Revolution</span>}
           {connection !== 'open' && <span className="chip hot">Verbindung weg …</span>}
@@ -163,7 +174,10 @@ export function Table({ tableId }: { tableId: string }) {
             <div key={seat.id} className={`seat${active ? ' active' : ''}${p.place || p.bankrupt ? ' done' : ''}`}>
               <div className="avatar">{seat.name[0]?.toUpperCase()}</div>
               <div className="who">
-                <div className="name">{seat.name}</div>
+                <div className="name">
+                  {seat.name}
+                  {!seat.connected && <span className="away"> · weg</span>}
+                </div>
                 <div className="meta">
                   {p.title ? TITLE_LABEL[p.title] : 'Neu'} · {p.score} P.
                 </div>
@@ -261,6 +275,7 @@ export function Table({ tableId }: { tableId: string }) {
           nameOf={nameOf}
           titles={roundTitles!}
           secondsLeft={secondsLeft}
+          isHost={state.hostId === you}
           onNext={() => send({ type: 'next' })}
           onRematch={() => send({ type: 'rematch' })}
         />
@@ -274,10 +289,11 @@ function Results(props: {
   nameOf: (id: PlayerId) => string;
   titles: Record<PlayerId, Title>;
   secondsLeft: number | null;
+  isHost: boolean;
   onNext: () => void;
   onRematch: () => void;
 }) {
-  const { state, nameOf, titles, secondsLeft, onNext, onRematch } = props;
+  const { state, nameOf, titles, secondsLeft, isHost, onNext, onRematch } = props;
   const { view, standings } = state;
   const matchOver = view.phase === 'matchEnd' && !!standings;
   const order = matchOver ? standings! : view.placement!;
@@ -292,8 +308,14 @@ function Results(props: {
             <li key={id} className={id === view.you ? 'you' : ''}>
               <span className="place">{i + 1}</span>
               <span className="name">{nameOf(id)}{id === view.you ? ' (du)' : ''}</span>
-              <span className="tag">{TITLE_LABEL[titles[id]!]}</span>
+              {!matchOver && <span className="tag">{TITLE_LABEL[titles[id]!]}</span>}
               <span className="points">{score(id)} P.</span>
+              {matchOver && state.net && id in state.net && (
+                <span className={`net${state.net[id]! < 0 ? ' minus' : ''}`}>
+                  {state.net[id]! > 0 ? '+' : ''}
+                  {chips(state.net[id]!)}
+                </span>
+              )}
             </li>
           ))}
         </ol>
@@ -302,9 +324,13 @@ function Results(props: {
             <Link href="/" className="btn ghost">
               Zur Startseite
             </Link>
-            <button className="btn primary" onClick={onRematch}>
-              Neues Match
-            </button>
+            {isHost ? (
+              <button className="btn primary" onClick={onRematch}>
+                Zurück in den Raum
+              </button>
+            ) : (
+              <span className="waiting">Der Host öffnet den Raum wieder</span>
+            )}
           </div>
         ) : (
           <div className="actions">

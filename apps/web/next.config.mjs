@@ -1,7 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // The engine is shipped as TypeScript source inside the monorepo.
-  transpilePackages: ['@tycoon/engine'],
+  // Workspace packages are shipped as TypeScript source.
+  transpilePackages: ['@tycoon/engine', '@tycoon/protocol', '@tycoon/db'],
+  // The local file database ships WebAssembly; keep it out of the bundler.
+  serverExternalPackages: ['@electric-sql/pglite'],
 };
 
 export default nextConfig;

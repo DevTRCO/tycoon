@@ -1,0 +1,32 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { refundMatch, settleMatch, startMatch } from '@tycoon/db';
+import { verifyToken, type MatchCall, type MatchCallResult } from '@tycoon/protocol';
+import { db, secret } from '../../../../lib/server';
+
+/**
+ * Called by the table server only. The body is a signed, short-lived token;
+ * without the shared secret nobody can book chips.
+ */
+export async function POST(request: NextRequest) {
+  const call = await verifyToken<MatchCall & { exp?: number }>(await request.text(), secret());
+  if (!call || typeof call.exp !== 'number') {
+    return NextResponse.json({ ok: false, error: 'unauthorized' } satisfies MatchCallResult, { status: 401 });
+  }
+  const database = await db();
+  let result: MatchCallResult;
+  if (call.kind === 'start') {
+    result = await startMatch(database, {
+      matchId: call.matchId,
+      tableId: call.tableId,
+      ante: call.ante,
+      players: call.players,
+    });
+  } else if (call.kind === 'settle') {
+    result = await settleMatch(database, { matchId: call.matchId, standings: call.standings });
+  } else if (call.kind === 'refund') {
+    result = await refundMatch(database, call.matchId);
+  } else {
+    result = { ok: false, error: 'unknownKind' };
+  }
+  return NextResponse.json(result);
+}
