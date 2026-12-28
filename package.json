@@ -1,0 +1,19 @@
+{
+  "name": "tycoon",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/engine --noEmit && npm run typecheck -w @tycoon/table-server && npm run typecheck -w @tycoon/web",
+    "dev:server": "npm run dev -w @tycoon/table-server",
+    "dev:web": "npm run dev -w @tycoon/web"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

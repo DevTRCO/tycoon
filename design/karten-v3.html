@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Tycoon – Karten v3 (Tarot, Schwarz &amp; Rot)</title>
+<style>
+  :root { --ink: #0d0b14; --violet: #e3122d; --acid: #f3efe6; --paper: #f3efe6; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--ink); color: #f4f1ff; font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; padding: 36px; width: 1240px; position: relative; overflow: hidden; }
+  body::before { content: ""; position: absolute; inset: -20% -10% -20% 52%; background: var(--violet); transform: skewX(-18deg); }
+  body::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(#ffffff22 1.4px, transparent 1.6px); background-size: 11px 11px; -webkit-mask-image: linear-gradient(115deg, transparent 40%, #000 85%); mask-image: linear-gradient(115deg, transparent 40%, #000 85%); }
+  h1, h2, .row { position: relative; z-index: 1; }
+  h1 { font-style: italic; font-weight: 900; text-transform: uppercase; font-size: 30px; }
+  h2 { font-style: italic; font-weight: 900; text-transform: uppercase; font-size: 15px; letter-spacing: .1em; margin: 30px 0 14px; color: var(--acid); }
+  .row { display: flex; gap: 22px; align-items: flex-end; }
+
+  .card { width: 168px; height: 268px; background: var(--paper); color: var(--ink); border: 3px solid var(--ink); border-radius: 10px; box-shadow: 6px 6px 0 var(--ink); position: relative; flex: none; overflow: hidden; }
+  .card .frame { position: absolute; inset: 7px; border: 1.5px solid var(--ink); border-radius: 5px; }
+  .card .idx { position: absolute; left: 8px; top: 6px; background: var(--paper); padding: 2px 5px 3px; text-align: center; font-weight: 900; font-style: italic; font-size: 30px; line-height: .95; z-index: 2; }
+  .card .idx span { display: block; font-size: 22px; font-style: normal; }
+  .card .idx.br { left: auto; top: auto; right: 8px; bottom: 6px; transform: rotate(180deg); }
+  .card.v .idx { color: var(--violet); }
+  .card svg.art { position: absolute; left: 14px; top: 40px; width: 140px; height: 170px; }
+  .card .name { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%) skewX(-10deg); background: var(--ink); color: var(--paper); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; padding: 3px 9px; white-space: nowrap; z-index: 2; }
+  .card .num { position: absolute; left: 50%; top: 13px; transform: translateX(-50%); font-family: Georgia, serif; font-size: 12px; letter-spacing: .2em; background: var(--paper); padding: 0 6px; z-index: 2; }
+  .ink { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; filter: url(#wobble); }
+  .thin { stroke-width: 1.5; }
+  .fv { fill: var(--violet); } .fy { fill: #d6cdbd; } .fk { fill: var(--ink); }
+  .pip { font-size: 30px; text-anchor: middle; dominant-baseline: central; font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif; }
+
+  .card .name ~ .idx.br { display: none; }
+  .card { outline: 1px solid #f3efe655; }
+  .back { background: var(--ink); }
+  .back .frame { border-color: var(--violet); }
+  .back .ink { stroke: var(--paper); }
+
+  .hand { padding-left: 30px; }
+  .hand .card { zoom: .56; margin-left: -64px; transform: rotate(var(--r)); }
+  .hand .card.up { transform: translateY(-34px) rotate(var(--r)); box-shadow: 8px 8px 0 var(--violet); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <filter id="wobble"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3.2"/></filter>
+  <defs>
+    <!-- Der Narr -->
+    <g id="m-fool">
+      <circle class="fy" cx="76" cy="62" r="46"/>
+      <path class="fv" d="M30 104 L22 38 L52 70 L70 20 L88 70 L122 40 L112 106 Z" transform="translate(5 4)"/>
+      <path class="ink" d="M30 104 L22 38 L52 70 L70 20 L88 70 L122 40 L112 106 Q70 92 30 104 Z"/>
+      <circle class="ink" cx="22" cy="33" r="6"/><circle class="ink" cx="70" cy="14" r="6"/><circle class="ink" cx="122" cy="35" r="6"/>
+      <path class="ink" d="M34 118 Q70 104 108 118 M40 132 Q70 120 102 132"/>
+      <path class="ink thin" d="M52 84 q6 -8 12 0 M78 84 q6 -8 12 0 M56 98 q14 10 28 0"/>
+      <path class="ink thin" d="M10 150 l8 -8 M124 152 l8 -10 M6 76 l8 2 M128 80 l8 -2"/>
+    </g>
+    <!-- Der Herrscher -->
+    <g id="m-king">
+      <rect class="fv" x="34" y="20" width="84" height="120" rx="42"/>
+      <path class="fy" d="M26 96 L20 50 L46 74 L70 36 L94 74 L120 50 L114 96 Z" transform="translate(5 5)"/>
+      <path class="ink" d="M26 96 L20 50 L46 74 L70 36 L94 74 L120 50 L114 96 Z M26 96 L26 112 L114 112 L114 96"/>
+      <circle class="ink" cx="70" cy="28" r="6"/><circle class="ink" cx="18" cy="44" r="5"/><circle class="ink" cx="122" cy="44" r="5"/>
+      <path class="ink thin" d="M40 104 h8 M56 104 h8 M72 104 h8 M88 104 h8"/>
+      <path class="ink" d="M70 122 V160 M58 134 H82"/>
+      <path class="ink thin" d="M14 132 l10 4 M126 132 l-10 4 M30 12 l4 8 M110 12 l-4 8"/>
+    </g>
+    <!-- Die Herrscherin -->
+    <g id="m-queen">
+      <circle class="fy" cx="64" cy="58" r="44"/>
+      <path class="fv" d="M40 44 Q70 104 100 44 Z" transform="translate(6 5)"/>
+      <path class="ink" d="M36 42 H104 Q100 96 70 98 Q40 96 36 42 Z M70 98 V134 M46 140 Q70 126 94 140 Z"/>
+      <path class="ink thin" d="M48 56 q22 16 44 0"/>
+      <path class="ink" d="M70 30 q-14 -22 0 -24 q14 2 0 24 M70 30 q-22 -6 -20 -18 M70 30 q22 -6 20 -18"/>
+      <path class="ink thin" d="M16 96 q8 -10 0 -20 q-8 10 0 20 M124 108 q8 -10 0 -20 q-8 10 0 20 M20 150 h10 M112 152 h10"/>
+    </g>
+    <!-- Der Magier -->
+    <g id="m-jack">
+      <path class="fy" d="M20 150 L70 10 L120 150 Z"/>
+      <path class="fv" d="M64 22 h12 l4 86 h-20 z" transform="translate(5 4)"/>
+      <path class="ink" d="M70 8 L80 30 L78 108 H62 L60 30 Z M44 108 H96 M70 108 V142"/>
+      <circle class="ink" cx="70" cy="150" r="8"/>
+      <path class="ink thin" d="M70 34 V98"/>
+      <path class="ink" d="M24 40 q10 -12 20 0 q10 12 20 0" transform="translate(-10 4)"/>
+      <path class="ink thin" d="M104 30 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4 z M22 110 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 l7 -3 z"/>
+    </g>
+    <!-- Der Stern -->
+    <g id="m-ace">
+      <circle class="fv" cx="76" cy="90" r="44"/>
+      <path class="fy" d="M70 26 L82 68 L124 80 L82 92 L70 134 L58 92 L16 80 L58 68 Z" transform="translate(5 5)"/>
+      <path class="ink" d="M70 26 L82 68 L124 80 L82 92 L70 134 L58 92 L16 80 L58 68 Z"/>
+      <path class="ink thin" d="M70 6 V16 M70 146 V160 M34 44 l8 8 M106 44 l-8 8 M34 118 l8 -8 M106 118 l-8 -8"/>
+      <circle class="ink thin" cx="70" cy="80" r="9"/>
+    </g>
+    <!-- Rücken -->
+    <g id="m-back">
+      <circle class="fv" cx="70" cy="85" r="50"/>
+      <path class="fy" d="M14 85 Q70 30 126 85 Q70 140 14 85 Z" transform="translate(4 4)"/>
+      <path class="ink" d="M14 85 Q70 30 126 85 Q70 140 14 85 Z"/>
+      <circle class="ink" cx="70" cy="85" r="20"/><circle class="fk" cx="70" cy="85" r="8" style="fill:#f3efe6"/>
+      <path class="ink thin" d="M70 16 V34 M70 136 V154 M24 40 l12 12 M116 40 l-12 12 M24 130 l12 -12 M116 130 l-12 -12"/>
+    </g>
+  </defs>
+</svg>
+
+<h1>Karten v3 · Tarot in Schwarz &amp; Rot</h1>
+<h2>Bildkarten, Ass, Zahlenkarte, Rückseite</h2>
+<div class="row">
+  <div class="card"><div class="frame"></div><div class="num">0</div><div class="idx">★<span>JK</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-fool"/></svg><div class="name">Der Narr</div></div>
+  <div class="card"><div class="frame"></div><div class="num">IV</div><div class="idx">K<span>♠</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-king"/></svg><div class="name">Der Herrscher</div><div class="idx br">K<span>♠</span></div></div>
+  <div class="card v"><div class="frame"></div><div class="num">III</div><div class="idx">Q<span>♥</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-queen"/></svg><div class="name">Die Herrscherin</div><div class="idx br">Q<span>♥</span></div></div>
+  <div class="card v"><div class="frame"></div><div class="num">I</div><div class="idx">J<span>♦</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-jack"/></svg><div class="name">Der Magier</div><div class="idx br">J<span>♦</span></div></div>
+  <div class="card"><div class="frame"></div><div class="num">XVII</div><div class="idx">A<span>♣</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-ace"/></svg><div class="name">Der Stern</div><div class="idx br">A<span>♣</span></div></div>
+  <div class="card v"><div class="frame"></div><div class="idx">7<span>♦</span></div>
+    <svg class="art" viewBox="0 0 140 170">
+      <circle class="fy" cx="70" cy="85" r="52"/>
+      <g class="pip fv"><text x="40" y="26">♦</text><text x="100" y="26">♦</text><text x="70" y="55">♦</text><text x="40" y="85">♦</text><text x="100" y="85">♦</text><text x="40" y="144">♦</text><text x="100" y="144">♦</text></g>
+    </svg><div class="idx br">7<span>♦</span></div></div>
+  <div class="card back"><div class="frame"></div><svg class="art" style="top:49px" viewBox="0 0 140 170"><use href="#m-back"/></svg></div>
+</div>
+
+<h2>In der Hand (Spielgröße)</h2>
+<div class="row hand">
+  <div class="card" style="--r:-8deg; margin-left:0"><div class="frame"></div><div class="idx">A<span>♣</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-ace"/></svg><div class="name">Der Stern</div></div>
+  <div class="card v" style="--r:-5deg"><div class="frame"></div><div class="idx">7<span>♦</span></div><svg class="art" viewBox="0 0 140 170"><circle class="fy" cx="70" cy="85" r="52"/><g class="pip fv"><text x="40" y="26">♦</text><text x="100" y="26">♦</text><text x="70" y="55">♦</text><text x="40" y="85">♦</text><text x="100" y="85">♦</text><text x="40" y="144">♦</text><text x="100" y="144">♦</text></g></svg></div>
+  <div class="card v up" style="--r:-2deg"><div class="frame"></div><div class="idx">J<span>♦</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-jack"/></svg><div class="name">Der Magier</div></div>
+  <div class="card v up" style="--r:1deg"><div class="frame"></div><div class="idx">Q<span>♥</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-queen"/></svg><div class="name">Die Herrscherin</div></div>
+  <div class="card" style="--r:4deg"><div class="frame"></div><div class="idx">K<span>♠</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-king"/></svg><div class="name">Der Herrscher</div></div>
+  <div class="card" style="--r:7deg"><div class="frame"></div><div class="idx">★<span>JK</span></div><svg class="art" viewBox="0 0 140 170"><use href="#m-fool"/></svg><div class="name">Der Narr</div></div>
+</div>
+</body>
+</html>

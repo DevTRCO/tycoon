@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tycoon – Stilvorschläge</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #111; color: #eee; padding: 32px 20px 64px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  .intro h1 { font-size: 28px; }
+  .intro p { color: #aaa; margin-top: 8px; max-width: 70ch; line-height: 1.5; }
+  .option { margin-top: 40px; border-radius: 14px; overflow: hidden; border: 1px solid #333; }
+  .head { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end; padding: 18px 22px; background: #1b1b1b; }
+  .head h2 { font-size: 20px; }
+  .head p { color: #aaa; font-size: 14px; margin-top: 4px; max-width: 60ch; line-height: 1.45; }
+  .swatches { display: flex; gap: 6px; }
+  .swatches i { width: 34px; height: 34px; border-radius: 6px; border: 1px solid #0006; }
+  .stage { position: relative; min-height: 420px; padding: 26px; overflow: hidden; }
+  .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; position: relative; }
+  .seat { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 46px; height: 46px; display: grid; place-items: center; font-weight: 800; }
+  .pile { display: flex; justify-content: center; margin: 34px 0 30px; position: relative; }
+  .hand { display: flex; justify-content: center; position: relative; }
+  .card { width: 74px; height: 106px; padding: 7px 8px; display: flex; flex-direction: column; justify-content: flex-start; gap: 5px; font-weight: 800; font-size: 22px; line-height: 1; flex: none; }
+  .card small { font-size: 22px; }
+  .hand .card { margin-left: -18px; }
+  .hand .card:first-child { margin-left: 0; }
+  .actions { display: flex; justify-content: center; gap: 12px; margin-top: 24px; position: relative; }
+  button { font: inherit; border: 0; padding: 12px 26px; cursor: pointer; }
+  .notes { padding: 14px 22px 18px; background: #1b1b1b; font-size: 14px; color: #bbb; line-height: 1.5; }
+  .notes b { color: #eee; }
+
+  /* ---------- A: Tinte & Neon ---------- */
+  .a .stage { background: #0d0b14; color: #f4f1ff; font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; }
+  .a .stage::before { content: ""; position: absolute; inset: -40% -10% auto 45%; height: 150%; background: #6d28ff; transform: skewX(-18deg); }
+  .a .stage::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(#ffffff22 1.4px, transparent 1.6px); background-size: 11px 11px; mask-image: linear-gradient(115deg, transparent 35%, #000 80%); -webkit-mask-image: linear-gradient(115deg, transparent 35%, #000 80%); pointer-events: none; }
+  .a .avatar { background: #e6ff2a; color: #0d0b14; transform: skewX(-10deg); }
+  .a .name { font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .04em; }
+  .a .meta { font-size: 13px; opacity: .8; }
+  .a .title { background: #e6ff2a; color: #0d0b14; font-weight: 900; font-style: italic; text-transform: uppercase; font-size: 30px; padding: 4px 18px; transform: skewX(-10deg) rotate(-3deg); letter-spacing: .02em; }
+  .a .card { background: #fbfaff; color: #0d0b14; border: 3px solid #0d0b14; box-shadow: 5px 5px 0 #0d0b14; transform: rotate(var(--r, 0deg)); font-style: italic; }
+  .a .card.warm { color: #6d28ff; }
+  .a .card.up { transform: translateY(-16px) rotate(var(--r, 0deg)); box-shadow: 5px 5px 0 #e6ff2a; }
+  .a button { font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .06em; transform: skewX(-10deg); }
+  .a .primary { background: #e6ff2a; color: #0d0b14; box-shadow: 4px 4px 0 #0d0b14; }
+  .a .ghost { background: transparent; color: #f4f1ff; outline: 2px solid #f4f1ff; }
+
+  /* ---------- B: Papier & Tusche ---------- */
+  .b .stage { background: #f1e7d3; color: #1d2a44; font-family: Georgia, "Times New Roman", serif; background-image: repeating-linear-gradient(0deg, #1d2a4409 0 1px, transparent 1px 4px); }
+  .b .stage::before { content: ""; position: absolute; right: -70px; top: -70px; width: 300px; height: 300px; border-radius: 50%; background: #d9442a; opacity: .92; }
+  .b .stage::after { content: ""; position: absolute; left: -40px; bottom: -120px; width: 380px; height: 240px; border-radius: 50%; border: 26px solid #1d2a4418; }
+  .b .avatar { background: #1d2a44; color: #f1e7d3; border-radius: 50%; }
+  .b .name { font-weight: 700; font-size: 17px; }
+  .b .meta { font-size: 13px; opacity: .75; font-style: italic; }
+  .b .title { color: #f1e7d3; background: #1d2a44; font-size: 22px; padding: 10px 16px; letter-spacing: .18em; text-transform: uppercase; writing-mode: vertical-rl; }
+  .b .card { background: #fbf6ea; color: #1d2a44; border: 2px solid #1d2a44; border-radius: 6px; box-shadow: 0 3px 0 #1d2a4433; }
+  .b .card.warm { color: #d9442a; }
+  .b .card.up { transform: translateY(-16px); border-color: #d9442a; }
+  .b button { font-family: inherit; letter-spacing: .12em; text-transform: uppercase; font-size: 14px; border-radius: 4px; }
+  .b .primary { background: #d9442a; color: #fbf6ea; }
+  .b .ghost { background: transparent; color: #1d2a44; border: 2px solid #1d2a44; }
+
+  /* ---------- C: Smaragd & Messing ---------- */
+  .c .stage { background: radial-gradient(120% 90% at 50% 40%, #0f5a47 0%, #073229 60%, #041e19 100%); color: #f3e9cf; font-family: "Didot", "Bodoni MT", "Playfair Display", Georgia, serif; }
+  .c .stage::before { content: ""; position: absolute; inset: 12px; border: 1px solid #c9a24a88; border-radius: 10px; pointer-events: none; }
+  .c .stage::after { content: ""; position: absolute; left: 50%; top: 50%; width: 520px; height: 220px; transform: translate(-50%, -58%); border: 1px solid #c9a24a44; border-radius: 50%; pointer-events: none; }
+  .c .avatar { background: linear-gradient(145deg, #e7c873, #a57c2a); color: #073229; border-radius: 50%; }
+  .c .name { font-size: 17px; letter-spacing: .08em; text-transform: uppercase; }
+  .c .meta { font-size: 13px; color: #c9a24a; font-family: system-ui, sans-serif; }
+  .c .title { border: 1px solid #c9a24a; color: #e7c873; padding: 8px 18px; font-size: 18px; letter-spacing: .3em; text-transform: uppercase; background: #041e1988; }
+  .c .card { background: #fdfaf1; color: #12201c; border-radius: 9px; box-shadow: 0 8px 18px #0008; font-weight: 600; }
+  .c .card.warm { color: #a3262a; }
+  .c .card.up { transform: translateY(-16px); box-shadow: 0 0 0 2px #e7c873, 0 12px 22px #000a; }
+  .c button { font-family: system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; font-size: 13px; border-radius: 999px; }
+  .c .primary { background: linear-gradient(145deg, #e7c873, #a57c2a); color: #073229; font-weight: 700; }
+  .c .ghost { background: transparent; color: #e7c873; border: 1px solid #c9a24a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="intro">
+    <h1>Tycoon – drei Stilrichtungen</h1>
+    <p>Jeweils derselbe Tischausschnitt: ein Gegner, dein Rang, der Stapel in der Mitte, deine Hand mit zwei angehobenen Karten und die beiden Aktionen. Alle drei sind eigene Entwürfe; Schriften sind hier Platzhalter aus Systemschriften.</p>
+  </div>
+
+  <section class="option a">
+    <div class="head">
+      <div><h2>A · Tinte &amp; Neon</h2><p>Laut, schnell, comicartig: schräge Flächen, Halbtonraster, harte Schlagschatten. Passt zu knalligen Animationen bei Revolution und Rangwechsel.</p></div>
+      <div class="swatches"><i style="background:#0d0b14"></i><i style="background:#6d28ff"></i><i style="background:#e6ff2a"></i><i style="background:#fbfaff"></i></div>
+    </div>
+    <div class="stage">
+      <div class="row">
+        <div class="seat"><div class="avatar">M</div><div><div class="name">Mika</div><div class="meta">7 Karten · Rich</div></div></div>
+        <div class="title">Tycoon</div>
+      </div>
+      <div class="pile">
+        <div class="card warm" style="--r:-6deg">J<small>♥</small></div>
+        <div class="card" style="--r:5deg; margin-left:-22px">J<small>♠</small></div>
+      </div>
+      <div class="hand">
+        <div class="card" style="--r:-8deg">4<small>♣</small></div>
+        <div class="card warm" style="--r:-5deg">7<small>♦</small></div>
+        <div class="card up" style="--r:-2deg">K<small>♠</small></div>
+        <div class="card warm up" style="--r:1deg">K<small>♥</small></div>
+        <div class="card" style="--r:4deg">A<small>♣</small></div>
+        <div class="card warm" style="--r:7deg">2<small>♦</small></div>
+      </div>
+      <div class="actions"><button class="ghost">Passen</button><button class="primary">Legen</button></div>
+    </div>
+    <div class="notes"><b>Wirkung:</b> energiegeladen, jung, „Spiel" statt „Casino". <b>Risiko:</b> viele Effekte müssen sauber getaktet sein, sonst wirkt es unruhig.</div>
+  </section>
+
+  <section class="option b">
+    <div class="head">
+      <div><h2>B · Papier &amp; Tusche</h2><p>Ruhig und grafisch, angelehnt an alte Drucke und Spielkarten-Schachteln: Papierton, Indigo, ein kräftiges Rot als einziger Akzent.</p></div>
+      <div class="swatches"><i style="background:#f1e7d3"></i><i style="background:#1d2a44"></i><i style="background:#d9442a"></i><i style="background:#fbf6ea"></i></div>
+    </div>
+    <div class="stage">
+      <div class="row">
+        <div class="seat"><div class="avatar">M</div><div><div class="name">Mika</div><div class="meta">7 Karten · Rich</div></div></div>
+        <div class="title">Tycoon</div>
+      </div>
+      <div class="pile" style="margin-top:-60px">
+        <div class="card warm">J<small>♥</small></div>
+        <div class="card" style="margin-left:-22px; transform:rotate(4deg)">J<small>♠</small></div>
+      </div>
+      <div class="hand">
+        <div class="card">4<small>♣</small></div>
+        <div class="card warm">7<small>♦</small></div>
+        <div class="card up">K<small>♠</small></div>
+        <div class="card warm up">K<small>♥</small></div>
+        <div class="card">A<small>♣</small></div>
+        <div class="card warm">2<small>♦</small></div>
+      </div>
+      <div class="actions"><button class="ghost">Passen</button><button class="primary">Legen</button></div>
+    </div>
+    <div class="notes"><b>Wirkung:</b> eigenständig, gut lesbar, passt zur japanischen Herkunft des Spiels. <b>Risiko:</b> fühlt sich weniger nach Casino und Einsatz an.</div>
+  </section>
+
+  <section class="option c">
+    <div class="head">
+      <div><h2>C · Smaragd &amp; Messing</h2><p>Klassischer Spieltisch: tiefer Filz, Messinglinien, elegante Serifenschrift. Chips und Einsätze stehen im Vordergrund.</p></div>
+      <div class="swatches"><i style="background:#073229"></i><i style="background:#0f5a47"></i><i style="background:#c9a24a"></i><i style="background:#fdfaf1"></i></div>
+    </div>
+    <div class="stage">
+      <div class="row">
+        <div class="seat"><div class="avatar">M</div><div><div class="name">Mika</div><div class="meta">7 Karten · Rich</div></div></div>
+        <div class="title">Tycoon</div>
+      </div>
+      <div class="pile">
+        <div class="card warm" style="transform:rotate(-5deg)">J<small>♥</small></div>
+        <div class="card" style="margin-left:-22px; transform:rotate(4deg)">J<small>♠</small></div>
+      </div>
+      <div class="hand">
+        <div class="card">4<small>♣</small></div>
+        <div class="card warm">7<small>♦</small></div>
+        <div class="card up">K<small>♠</small></div>
+        <div class="card warm up">K<small>♥</small></div>
+        <div class="card">A<small>♣</small></div>
+        <div class="card warm">2<small>♦</small></div>
+      </div>
+      <div class="actions"><button class="ghost">Passen</button><button class="primary">Legen</button></div>
+    </div>
+    <div class="notes"><b>Wirkung:</b> sofort als Casino erkennbar, wertig. <b>Risiko:</b> der am wenigsten eigenständige Look, viele Kartenspiele sehen so aus.</div>
+  </section>
+</div>
+</body>
+</html>
