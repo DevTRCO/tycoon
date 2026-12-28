@@ -3,7 +3,7 @@
  * Stays silent until the first user gesture and never throws when audio is unavailable.
  */
 
-export type Sfx = 'card' | 'pass' | 'turn' | 'revolution' | 'eightStop' | 'roundEnd' | 'win' | 'lose';
+export type Sfx = 'card' | 'pass' | 'turn' | 'revolution' | 'eightStop' | 'sweep' | 'deal' | 'roundEnd' | 'win' | 'lose';
 
 const STORAGE_KEY = 'tycoon.muted';
 const MASTER = 0.22;
@@ -139,6 +139,15 @@ const RECIPES: Record<Sfx, (audio: AudioContext, out: AudioNode, t: number) => v
   eightStop: (a, o, t) => {
     noise(a, o, t, 0.1, 1400, 0.8);
     tone(a, o, t, { freq: 220, to: 70, dur: 0.22, type: 'square', gain: 0.22 });
+  },
+  // The trick is gathered and pulled off the table.
+  sweep: (a, o, t) => {
+    noise(a, o, t, 0.22, 700, 0.5);
+    tone(a, o, t, { freq: 260, to: 120, dur: 0.2, type: 'sine', gain: 0.18 });
+  },
+  // A quick riffle while the hand is dealt in.
+  deal: (a, o, t) => {
+    for (let i = 0; i < 7; i++) noise(a, o, t + i * 0.055, 0.04, 2800, 0.35);
   },
   roundEnd: (a, o, t) => {
     tone(a, o, t, { freq: 392, dur: 0.14, gain: 0.3 });

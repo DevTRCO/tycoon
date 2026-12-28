@@ -19,9 +19,13 @@ interface Props {
   selected?: boolean;
   onClick?: () => void;
   tilt?: number;
+  /** Cannot be part of any play right now. */
+  dim?: boolean;
+  /** Same rank as the current selection. */
+  mate?: boolean;
 }
 
-export function CardView({ card, scale, selected, onClick, tilt }: Props) {
+export function CardView({ card, scale, selected, onClick, tilt, dim, mate }: Props) {
   const joker = card.rank === JOKER_RANK;
   const red = card.suit === 'H' || card.suit === 'D';
   const face = FACES[card.rank];
@@ -34,6 +38,10 @@ export function CardView({ card, scale, selected, onClick, tilt }: Props) {
       <div className="frame" />
       {face && <div className="num">{face.numeral}</div>}
       <div className="idx">
+        {joker ? '✦' : rankLabel(card.rank)}
+        <span>{joker ? 'JK' : glyph}</span>
+      </div>
+      <div className="idx br" aria-hidden>
         {joker ? '✦' : rankLabel(card.rank)}
         <span>{joker ? 'JK' : glyph}</span>
       </div>
@@ -57,13 +65,13 @@ export function CardView({ card, scale, selected, onClick, tilt }: Props) {
     ...(scale !== undefined && { '--s': scale }),
     ...(tilt !== undefined && { '--r': `${tilt}deg` }),
   } as CSSProperties;
-  const className = `card-wrap${selected ? ' selected' : ''}`;
+  const className = `card-wrap${selected ? ' selected' : ''}${dim ? ' cant' : ''}${mate && !selected ? ' mate' : ''}`;
   return onClick ? (
-    <button type="button" className={className} style={style} onClick={onClick} aria-label={label} aria-pressed={!!selected}>
+    <button type="button" className={className} style={style} onClick={onClick} aria-label={label} aria-pressed={!!selected} data-card={card.id}>
       {body}
     </button>
   ) : (
-    <div className={className} style={style} aria-label={label}>
+    <div className={className} style={style} aria-label={label} data-card={card.id}>
       {body}
     </div>
   );

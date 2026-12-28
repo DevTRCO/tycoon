@@ -1,20 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import {
-  analyzeSet,
-  beats,
-  titlesFor,
-  type GameEvent,
-  type PlayerId,
-  type Title,
-} from '@tycoon/engine';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { JOKER_RANK, analyzeSet, beats, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
 import type { Stake, Visibility } from '@tycoon/protocol';
 import { chips } from '../lib/config';
-import { CardBack, CardMotifs, CardView } from './CardView';
+import { CardMotifs, CardView } from './CardView';
+import { playableIds } from './hints';
+import { angleOf, prefersReducedMotion, type Origin } from './motion';
+import { Pile } from './Pile';
 import { NameGate, Rejected, Room } from './Room';
-import { initSound, isMuted, playSfx, setMuted, type Sfx } from './sound';
+import { Seat } from './Seat';
+import { initSound, isMuted, playSfx, setMuted } from './sound';
+import { useStage, type StageHooks } from './useStage';
 import { useTable, type TableState } from './useTable';
 
 const TITLE_LABEL: Record<Title, string> = {
@@ -49,51 +47,36 @@ function useNow(active: boolean): number {
   return now;
 }
 
-function bannerFor(events: GameEvent[], nameOf: (id: PlayerId) => string): string | null {
-  const find = <T extends GameEvent['type']>(type: T) =>
-    events.find((e): e is Extract<GameEvent, { type: T }> => e.type === type);
-  const revolution = find('revolution');
-  if (revolution) return revolution.active ? 'Revolution!' : 'Konter-Revolution!';
-  const bankrupt = find('bankrupt');
-  if (bankrupt) return `${nameOf(bankrupt.player)} ist bankrott!`;
-  const cleared = find('trickCleared');
-  if (cleared?.reason === 'eightStop') return '8-Stop!';
-  if (cleared?.reason === 'spadeThree') return 'Pik 3 schlägt Joker!';
-  const finished = find('finished');
-  if (finished) return `${nameOf(finished.player)} ist fertig · Platz ${finished.place}`;
-  return null;
-}
-
-/** One sound per batch of events; the most important one wins. */
-function sfxFor(events: GameEvent[], you: PlayerId): Sfx | null {
-  const has = (type: GameEvent['type']) => events.some((e) => e.type === type);
-  const ended = events.find((e): e is Extract<GameEvent, { type: 'matchEnded' }> => e.type === 'matchEnded');
-  if (ended) {
-    if (ended.standings[0] === you) return 'win';
-    return ended.standings[ended.standings.length - 1] === you ? 'lose' : 'roundEnd';
-  }
-  if (has('roundEnded')) return 'roundEnd';
-  if (has('revolution')) return 'revolution';
-  if (events.some((e) => e.type === 'trickCleared' && e.reason !== 'allPassed')) return 'eightStop';
-  if (has('played')) return 'card';
-  if (has('passed')) return 'pass';
-  return null;
-}
-
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+/** Title a finishing place earns this round, e.g. first out of four is the tycoon. */
+function titleForPlace(place: number, players: number): Title {
+  const order = Array.from({ length: players }, (_, i) => (i === place - 1 ? 'x' : `#${i}`));
+  return titlesFor(order)['x']!;
+}
+
+const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3: ['left', 'mid', 'right'] };
 
 export function Table(props: { tableId: string; visibility: Visibility; stake: Stake }) {
   const { tableId, visibility, stake } = props;
   const create = useMemo(() => ({ visibility, stake }), [visibility, stake]);
-  const { state, lobby, connection, needsName, rejected, passed, events, error, send, rejoin } = useTable(tableId, create);
+  const { state, lobby, connection, needsName, rejected, error, send, rejoin } = useTable(tableId, create);
   const [selected, setSelected] = useState<string[]>([]);
-  const [banner, setBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMutedState] = useState(false);
   const now = useNow(!!(state?.deadline ?? lobby?.deadline));
   /** Latest keyboard actions; the listener itself is installed once. */
   const keys = useRef<{ enter?: () => void; pass?: () => void; clear?: () => void }>({});
+
+  const root = useRef<HTMLElement>(null);
+  /** Where just-played cards start their flight; filled right before the screen changes, read by the pile. */
+  const origins = useRef(new Map<string, Origin>());
+  /** Hand positions before the last change, for closing gaps smoothly. */
+  const handBefore = useRef<Map<string, DOMRect> | null>(null);
+  const stageHooks = useRef<StageHooks>({});
+  const stage = useStage(state, stageHooks);
+  const shown = stage.shown;
 
   useEffect(() => {
     initSound();
@@ -105,6 +88,33 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
     return (id: PlayerId) => names.get(id) ?? '?';
   }, [state?.seats]);
 
+  stageHooks.current = {
+    nameOf,
+    capture: (played) => {
+      const table = root.current;
+      if (!table) return;
+      const before = new Map<string, DOMRect>();
+      table.querySelectorAll<HTMLElement>('.hand .slot[data-slot]').forEach((el) => before.set(el.dataset.slot!, el.getBoundingClientRect()));
+      handBefore.current = before;
+      if (!played) return;
+      const mine = played.player === state?.view.you;
+      const seat = mine ? null : table.querySelector<HTMLElement>(`[data-seat="${CSS.escape(played.player)}"]`);
+      const fan = seat?.querySelector<HTMLElement>('.fan .mini:last-child') ?? seat;
+      for (const card of played.cards) {
+        const el = mine ? table.querySelector<HTMLElement>(`.hand .card-wrap[data-card="${CSS.escape(card.id)}"]`) : fan;
+        if (!el) continue;
+        const box = el.getBoundingClientRect();
+        origins.current.set(card.id, {
+          x: box.left + box.width / 2,
+          y: box.top + box.height / 2,
+          w: mine ? el.offsetWidth : Math.max(18, fan === seat ? 30 : el.offsetWidth),
+          rot: mine ? angleOf(el) : 0,
+          flip: !mine,
+        });
+      }
+    },
+  };
+
   // Drop selected cards that left the hand.
   const hand = state?.view.hand;
   useEffect(() => {
@@ -112,22 +122,30 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
     setSelected((prev) => prev.filter((id) => hand.some((c) => c.id === id)));
   }, [hand]);
 
-  useEffect(() => {
-    const text = bannerFor(events.list, nameOf);
-    if (!text) return;
-    setBanner(text);
-    const timer = setTimeout(() => setBanner(null), 1900);
-    return () => clearTimeout(timer);
+  // After the hand changed, the remaining cards slide from where they were (FLIP); new cards drop in.
+  const shownHandKey = shown?.view.hand.map((c) => c.id).join(' ') ?? '';
+  const dealtFor = useRef(-1);
+  useLayoutEffect(() => {
+    const before = handBefore.current;
+    handBefore.current = null;
+    const table = root.current;
+    const fresh = dealtFor.current !== stage.dealKey;
+    dealtFor.current = stage.dealKey;
+    if (!before || !table || fresh || prefersReducedMotion()) return;
+    table.querySelectorAll<HTMLElement>('.hand .slot[data-slot]').forEach((el) => {
+      const was = before.get(el.dataset.slot!);
+      const box = el.getBoundingClientRect();
+      if (!was) {
+        if (before.size) el.animate([{ transform: 'translateY(-46px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+        return;
+      }
+      const dx = was.left - box.left;
+      const dy = was.top - box.top;
+      if (Math.abs(dx) + Math.abs(dy) < 0.5) return;
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events.key]);
-
-  const youId = state?.view.you;
-  useEffect(() => {
-    if (!youId) return;
-    const sfx = sfxFor(events.list, youId);
-    if (sfx) playSfx(sfx);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events.key]);
+  }, [shownHandKey, stage.dealKey]);
 
   const myTurnNow = !!state && state.view.phase === 'play' && state.view.turn === state.view.you;
   useEffect(() => {
@@ -174,7 +192,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   if (needsName) return <NameGate onDone={rejoin} />;
   if (rejected) return <Rejected reason={rejected} onRetry={rejoin} />;
   if (lobby) return <Room lobby={lobby} now={now} send={send} chipsError={error?.code === 'chipsUnavailable'} />;
-  if (!state) {
+  if (!state || !shown) {
     return (
       <main className="stage center">
         <p className="status">{connection === 'closed' ? 'Keine Verbindung zum Tisch. Neuer Versuch …' : 'Verbinde mit dem Tisch …'}</p>
@@ -182,21 +200,30 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
     );
   }
 
-  const { view, seats, deadline } = state;
+  // `view` is the live game and decides what you may do; `seen` is what the table shows,
+  // which can trail by one animation.
+  const { view, deadline } = state;
+  const seen = shown.view;
+  const seats = shown.seats;
   const you = view.you;
   const me = view.players.find((p) => p.id === you)!;
+  const meSeen = seen.players.find((p) => p.id === you) ?? me;
   const myIndex = seats.findIndex((s) => s.id === you);
   const others = [...seats.slice(myIndex + 1), ...seats.slice(0, myIndex)];
-  const info = (id: PlayerId) => view.players.find((p) => p.id === id)!;
+  const positions = SEAT_POS[others.length] ?? [];
 
   const myTurn = view.phase === 'play' && view.turn === you;
   const chosen = view.hand.filter((c) => selected.includes(c.id));
   const set = analyzeSet(chosen);
-  const canPlay =
-    myTurn && !!set && (!view.pile || beats(chosen, view.pile, view.revolution, view.rules));
+  const canPlay = myTurn && !!set && (!view.pile || beats(chosen, view.pile, view.revolution, view.rules));
   const canPass = myTurn && !!view.pile;
   const give = view.phase === 'exchange' ? view.yourGive : null;
   const canGive = !!give && chosen.length === give.count;
+
+  // Hints: what cannot beat the pile is dimmed, what pairs up with the selection is marked.
+  const playable = myTurn && view.pile ? playableIds(view.hand, view.pile, view.revolution, view.rules) : null;
+  const chosenRanks = new Set(chosen.filter((c) => c.rank !== JOKER_RANK).map((c) => c.rank));
+  const mateRank = !give && chosenRanks.size === 1 ? [...chosenRanks][0]! : null;
 
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -207,7 +234,8 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const play = () => send({ type: 'play', cardIds: selected });
   const giveCards = () => send({ type: 'give', cardIds: selected });
   const pass = () => send({ type: 'pass' });
-  const overlayOpen = view.phase === 'roundEnd' || view.phase === 'matchEnd';
+  // The result panel waits until the last card has landed.
+  const overlayOpen = (seen.phase === 'roundEnd' || seen.phase === 'matchEnd') && !stage.busy && !!seen.placement;
   keys.current = overlayOpen
     ? {}
     : {
@@ -218,9 +246,8 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
 
   // The overlap itself is computed in CSS from the real width (container units);
   // phones in portrait wrap the hand into two rows of `--half` cards.
-  const count = view.hand.length;
+  const count = seen.hand.length;
   const half = count > 7 ? Math.ceil(count / 2) : count;
-  const pileFrom = view.pile ? (view.pile.by === you ? 'me' : `o${others.findIndex((s) => s.id === view.pile!.by)}`) : '';
   const lowTime = secondsLeft !== null && secondsLeft <= 10;
 
   const toggleMute = () => {
@@ -243,13 +270,20 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
     prompt = '';
   }
 
-  const roundTitles = view.placement ? titlesFor(view.placement) : null;
+  const roundTitles = seen.placement ? titlesFor(seen.placement) : null;
+  const rankOf = (place: number | null) =>
+    place ? { place, label: TITLE_LABEL[titleForPlace(place, seats.length)] } : null;
+  const myRank = rankOf(meSeen.place);
+  const idle = seen.phase === 'play' ? 'Neuer Stich' : seen.phase === 'exchange' ? 'Kartentausch' : '';
 
   return (
-    <main className={`stage table${myTurn ? ' my-turn' : ''}${give ? ' giving' : ''}${view.revolution ? ' revolution' : ''}`}>
+    <main
+      ref={root}
+      className={`stage table${myTurn ? ' my-turn' : ''}${give ? ' giving' : ''}${stage.revolution ? ' revolution' : ''}`}
+    >
       <CardMotifs />
       <p className="sr-only" aria-live="polite">
-        {banner ? `${banner}. ` : ''}
+        {stage.note ? `${stage.note}. ` : ''}
         {view.revolution ? 'Revolution aktiv. ' : ''}
         {prompt}
       </p>
@@ -261,7 +295,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         <div className="chips">
           <span className="chip">Einsatz {chips(state.stake)}</span>
           <span className="chip">Runde {view.round}/{view.rules.rounds}</span>
-          {view.revolution && <span className="chip hot">Revolution</span>}
+          {stage.revolution && <span className="chip hot">Revolution</span>}
           {connection !== 'open' && <span className="chip hot">Verbindung weg …</span>}
           <button
             type="button"
@@ -283,126 +317,153 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         </div>
       </header>
 
-      <section className="opponents">
-        {others.map((seat) => {
-          const p = info(seat.id);
-          const active = view.turn === seat.id;
+      <section className={`opponents n${others.length}`}>
+        {others.map((seat, i) => {
+          const p = seen.players.find((x) => x.id === seat.id)!;
           return (
-            <div key={seat.id} className={`seat${active ? ' active' : ''}${p.place || p.bankrupt ? ' done' : ''}`}>
-              <div className="avatar">{seat.name[0]?.toUpperCase()}</div>
-              {active && <span className="turn-flag">Am Zug</span>}
-              <div className="who">
-                <div className="name">
-                  {seat.name}
-                  {!seat.connected && <span className="away"> · weg</span>}
-                </div>
-                <div className="meta">
-                  {p.title ? TITLE_LABEL[p.title] : 'Neu'} · {p.score} P.
-                </div>
-              </div>
-              <div className="count">
-                {p.bankrupt ? (
-                  <span className="tag hot">Bankrott</span>
-                ) : p.place ? (
-                  <span className="tag">Platz {p.place}</span>
-                ) : (
-                  <>
-                    <CardBack />
-                    <b>{p.cardCount}</b>
-                  </>
-                )}
-              </div>
-              {passed.includes(seat.id) && !p.place && <span className="bubble">Passt</span>}
-            </div>
+            <Seat
+              key={seat.id}
+              id={seat.id}
+              pos={positions[i] ?? 'mid'}
+              name={seat.name}
+              title={p.title ? TITLE_LABEL[p.title] : 'Neu'}
+              score={p.score}
+              cardCount={p.cardCount}
+              active={seen.phase === 'play' && seen.turn === seat.id}
+              connected={seat.connected}
+              passed={stage.passed.includes(seat.id)}
+              rank={rankOf(p.place)}
+              bankrupt={p.bankrupt}
+            />
           );
         })}
       </section>
 
       <section className="middle">
-        {view.pile ? (
-          <div className={`pile from-${pileFrom}`}>
-            <div className="pile-cards">
-              {view.pile.cards.map((c, i) => (
-                <CardView key={c.id} card={c} tilt={(i - (view.pile!.cards.length - 1) / 2) * 5} />
-              ))}
-            </div>
-            <div className="pile-by">von {view.pile.by === you ? 'dir' : nameOf(view.pile.by)}</div>
-          </div>
-        ) : (
-          <div className="pile empty">{view.phase === 'play' ? 'Neuer Stich' : ''}</div>
-        )}
-        {view.revolution && (
-          <div className="rev-note">
-            <b>Revolution</b> Stärke umgekehrt · 3 schlägt 2
-          </div>
-        )}
-        {banner && (
-          <div className="banner" key={events.key}>
-            {banner}
+        <Pile trick={stage.trick} trickId={stage.trickId} sweep={stage.sweep} origins={origins} you={you} nameOf={nameOf} idle={idle} />
+        {stage.banner && (
+          <div className={`banner ${stage.banner.kind}`} key={stage.banner.key}>
+            {stage.banner.text}
           </div>
         )}
       </section>
 
       <section className="me">
         <div className="me-bar">
-          <span className="title-badge">{me.title ? TITLE_LABEL[me.title] : 'Neu am Tisch'}</span>
-          <span className={`prompt${myTurn || give ? ' go' : ''}`} key={myTurn || give ? 'go' : 'wait'}>
-            {prompt}
-          </span>
-          <span className="score">{me.score} Punkte</span>
-        </div>
-        {showTimer && (
-          <div className={`timer${lowTime ? ' low' : ''}`} role="timer" aria-label={`Noch ${secondsLeft} Sekunden`}>
-            <span className="track">
-              <i style={{ width: `${Math.max(0, Math.min(100, ((deadline! - now) / 30000) * 100))}%` }} />
-            </span>
-            <b>{secondsLeft}s</b>
+          <div className={`me-plate${meSeen.cardCount === 1 && !myRank ? ' last' : ''}${myTurn ? ' active' : ''}`}>
+            {stage.revolution && (
+              <div className="rev-note">
+                <b>Revolution</b> Stärke umgekehrt
+              </div>
+            )}
+            <div className="plate">
+              <span className="title-badge">{me.title ? TITLE_LABEL[me.title] : 'Neu am Tisch'}</span>
+              {meSeen.bankrupt ? (
+                <span className="rank-badge hot">Bankrott</span>
+              ) : myRank ? (
+                <span className="rank-badge">
+                  <b>{myRank.place}.</b> {myRank.label}
+                </span>
+              ) : (
+                <span className="left" aria-label={`${meSeen.cardCount} Karten`}>
+                  <span className="k">Karten</span>
+                  <b className="n" key={meSeen.cardCount}>
+                    {meSeen.cardCount}
+                  </b>
+                </span>
+              )}
+              <span className="score">{me.score} P.</span>
+            </div>
+            {stage.passed.includes(you) && !myRank && <span className="bubble">Passt</span>}
           </div>
-        )}
 
-        <div className="hand-wrap">
-          <div className="hand" style={{ '--n': count, '--half': half } as CSSProperties}>
-            {view.hand.map((c, i) => (
-              <div key={c.id} className="slot" style={{ '--i': i, '--hi': i % (half || 1) } as CSSProperties}>
+          <div className="cue">
+            <span className={`prompt${myTurn || give ? ' go' : ''}`} key={myTurn || give ? 'go' : 'wait'}>
+              {prompt}
+            </span>
+            {showTimer && (
+              <div className={`timer${lowTime ? ' low' : ''}`} role="timer" aria-label={`Noch ${secondsLeft} Sekunden`}>
+                <span className="track">
+                  <i style={{ width: `${Math.max(0, Math.min(100, ((deadline! - now) / 30000) * 100))}%` }} />
+                </span>
+                <b>{secondsLeft}s</b>
+              </div>
+            )}
+          </div>
+
+          <div className="actions">
+            {give ? (
+              <button className="btn primary" disabled={!canGive} onClick={giveCards} aria-keyshortcuts="Enter" title="Enter">
+                Abgeben
+              </button>
+            ) : (
+              <>
+                <button className="btn ghost" disabled={!canPass} onClick={pass} aria-keyshortcuts="P" title="Taste P">
+                  Passen
+                </button>
+                <button className="btn primary" disabled={!canPlay} onClick={play} aria-keyshortcuts="Enter" title="Enter">
+                  Legen
+                </button>
+              </>
+            )}
+            <ul className="hints" aria-hidden>
+              <li>
+                <kbd>Enter</kbd> {give ? 'Abgeben' : 'Legen'}
+              </li>
+              {!give && (
+                <li>
+                  <kbd>P</kbd> Passen
+                </li>
+              )}
+              <li>
+                <kbd>Esc</kbd> Auswahl weg
+              </li>
+            </ul>
+          </div>
+          {toast && (
+            <div className="toast" role="alert">
+              {toast}
+            </div>
+          )}
+        </div>
+
+        <div className="hand-wrap" data-seat={you}>
+          <div
+            className={`hand${stage.dealKey > 0 ? ' dealing' : ''}`}
+            key={stage.dealKey}
+            style={{ '--n': count, '--half': half, '--rows': count > half ? 2 : 1 } as CSSProperties}
+          >
+            {seen.hand.map((c, i) => (
+              <div key={c.id} className="slot" data-slot={c.id} style={{ '--i': i, '--hi': i % (half || 1) } as CSSProperties}>
                 <CardView
                   card={c}
                   selected={selected.includes(c.id)}
+                  dim={!!playable && !playable.has(c.id)}
+                  mate={mateRank !== null && c.rank === mateRank}
                   onClick={me.place || me.bankrupt ? undefined : () => toggle(c.id)}
                 />
               </div>
             ))}
-            {view.hand.length === 0 && view.phase === 'play' && (
-              <p className="status">{me.bankrupt ? 'Bankrott – du setzt diese Runde aus.' : 'Du hast alle Karten gespielt.'}</p>
+            {seen.hand.length === 0 && seen.phase === 'play' && (
+              <p className="status">{meSeen.bankrupt ? 'Bankrott – du setzt diese Runde aus.' : 'Du hast alle Karten gespielt.'}</p>
             )}
           </div>
         </div>
-
-        <div className="actions">
-          {give ? (
-            <button className="btn primary" disabled={!canGive} onClick={giveCards} aria-keyshortcuts="Enter" title="Enter">
-              Abgeben
-            </button>
-          ) : (
-            <>
-              <button className="btn ghost" disabled={!canPass} onClick={pass} aria-keyshortcuts="P" title="Taste P">
-                Passen
-              </button>
-              <button className="btn primary" disabled={!canPlay} onClick={play} aria-keyshortcuts="Enter" title="Enter">
-                Legen
-              </button>
-            </>
-          )}
-        </div>
-        {toast && (
-          <div className="toast" role="alert">
-            {toast}
-          </div>
-        )}
       </section>
 
-      {overlayOpen && view.placement && (
+      {stage.beat && (
+        <div className={`rev-beat ${stage.beat.active ? 'on' : 'off'}`} key={stage.beat.key} aria-hidden>
+          <div className="rev-wipe" />
+          <div className="rev-band">
+            <span>{stage.beat.active ? 'Revolution' : 'Konter-Revolution'}</span>
+            <small>{stage.beat.active ? 'Stärke umgekehrt · 3 schlägt 2' : 'Alles wieder beim Alten'}</small>
+          </div>
+        </div>
+      )}
+
+      {overlayOpen && (
         <Results
-          state={state}
+          state={shown}
           nameOf={nameOf}
           titles={roundTitles!}
           secondsLeft={secondsLeft}
