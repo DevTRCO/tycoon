@@ -32,33 +32,35 @@ export default function Leaderboard() {
       {failed && <p className="warn">Die Rangliste konnte nicht geladen werden.</p>}
       {rows && rows.length === 0 && <p className="note">Noch hat niemand gespielt.</p>}
       {rows && rows.length > 0 && (
-        <table className="board">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Name</th>
-              <th className="num">Chips</th>
-              <th className="num">Matches</th>
-              <th className="num">Tycoon-Quote</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={i} className={row.you ? 'you' : ''}>
-                <td>{i + 1}</td>
-                <td>
-                  {row.name}
-                  {row.you ? ' (du)' : ''}
-                </td>
-                <td className="num">{chips(row.chips)}</td>
-                <td className="num">{row.matchesPlayed}</td>
-                <td className="num">
-                  {row.matchesPlayed ? `${Math.round((row.matchesWon / row.matchesPlayed) * 100)} %` : '–'}
-                </td>
+        <div className="board-wrap">
+          <table className="board">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th className="num">Chips</th>
+                <th className="num">Matches</th>
+                <th className="num">Tycoon-Quote</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i} className={row.you ? 'you' : ''}>
+                  <td>{i + 1}</td>
+                  <td>
+                    {row.name}
+                    {row.you ? ' (du)' : ''}
+                  </td>
+                  <td className="num">{chips(row.chips)}</td>
+                  <td className="num">{row.matchesPlayed}</td>
+                  <td className="num">
+                    {row.matchesPlayed ? `${Math.round((row.matchesWon / row.matchesPlayed) * 100)} %` : '–'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

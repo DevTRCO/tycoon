@@ -14,14 +14,14 @@ const FACES: Record<number, { motif: string; name: string; numeral: string }> = 
 
 interface Props {
   card: Card;
-  /** Scale relative to the 168x268 design size. */
+  /** Scale relative to the 168x268 design size. Omit to inherit `--s` from CSS. */
   scale?: number;
   selected?: boolean;
   onClick?: () => void;
   tilt?: number;
 }
 
-export function CardView({ card, scale = 1, selected, onClick, tilt = 0 }: Props) {
+export function CardView({ card, scale, selected, onClick, tilt }: Props) {
   const joker = card.rank === JOKER_RANK;
   const red = card.suit === 'H' || card.suit === 'D';
   const face = FACES[card.rank];
@@ -34,7 +34,7 @@ export function CardView({ card, scale = 1, selected, onClick, tilt = 0 }: Props
       <div className="frame" />
       {face && <div className="num">{face.numeral}</div>}
       <div className="idx">
-        {joker ? '★' : rankLabel(card.rank)}
+        {joker ? '✦' : rankLabel(card.rank)}
         <span>{joker ? 'JK' : glyph}</span>
       </div>
       {face ? (
@@ -52,7 +52,11 @@ export function CardView({ card, scale = 1, selected, onClick, tilt = 0 }: Props
     </div>
   );
 
-  const style = { '--s': scale, '--r': `${tilt}deg` } as CSSProperties;
+  // Unset values fall back to whatever the surrounding layout defines in CSS.
+  const style = {
+    ...(scale !== undefined && { '--s': scale }),
+    ...(tilt !== undefined && { '--r': `${tilt}deg` }),
+  } as CSSProperties;
   const className = `card-wrap${selected ? ' selected' : ''}`;
   return onClick ? (
     <button type="button" className={className} style={style} onClick={onClick} aria-label={label} aria-pressed={!!selected}>
@@ -65,9 +69,9 @@ export function CardView({ card, scale = 1, selected, onClick, tilt = 0 }: Props
   );
 }
 
-export function CardBack({ scale = 1 }: { scale?: number }) {
+export function CardBack({ scale }: { scale?: number }) {
   return (
-    <div className="card-wrap" style={{ '--s': scale } as CSSProperties}>
+    <div className="card-wrap" style={scale !== undefined ? ({ '--s': scale } as CSSProperties) : undefined}>
       <div className="card back">
         <div className="frame" />
         <svg className="art" viewBox="0 0 140 170" aria-hidden>
