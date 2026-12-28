@@ -57,12 +57,18 @@ End-to-End-Tests gegen einen laufenden Tisch-Server (ohne `WEB_ORIGIN`, also ohn
 E2E_SERVER=ws://localhost:8787 npx vitest run apps/table-server
 ```
 
-## Online stellen
+## Online
 
-Noch nicht eingerichtet. Benötigt werden:
+- Spiel: https://tycoon-lake.vercel.app (Vercel, Projekt `tycoon`, Root `apps/web`, baut bei jedem Push auf `main`)
+- Tisch-Server: `tycoon-table-server` auf Cloudflare Workers, Veröffentlichen mit `npx wrangler deploy` in `apps/table-server`
+- Datenbank: Neon-Projekt `tycoon` (Frankfurt); die Tabellen legt die App beim ersten Zugriff an
 
-- **Neon**: Verbindungs-URL als `DATABASE_URL` in Vercel. Die Tabellen legt die App beim ersten Zugriff an.
-- **Cloudflare**: `npx wrangler deploy` in `apps/table-server`, danach `TICKET_SECRET` und `WEB_ORIGIN`
-  (Adresse der Vercel-App) als Secrets setzen.
-- **Vercel**: Projekt mit Root `apps/web`; `TICKET_SECRET` (derselbe Wert wie bei Cloudflare, lang und
-  zufällig), `DATABASE_URL` und `NEXT_PUBLIC_TABLE_SERVER` (`wss://…workers.dev`) setzen.
+Einstellungen (Werte stehen nur bei den Diensten, nie im Repo):
+
+| Wo | Name | Inhalt |
+| --- | --- | --- |
+| Vercel | `TICKET_SECRET` | langes Zufallsgeheimnis, identisch mit Cloudflare |
+| Vercel | `DATABASE_URL` | Neon-Verbindungs-URL (Pooler) |
+| Vercel | `NEXT_PUBLIC_TABLE_SERVER` | `wss://…workers.dev` des Tisch-Servers |
+| Cloudflare | `TICKET_SECRET` | wie bei Vercel |
+| Cloudflare | `WEB_ORIGIN` | Adresse der Vercel-App |
