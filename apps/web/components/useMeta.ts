@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { MetaClaimRequest, MetaError, MetaView } from '@tycoon/protocol';
-import type { AccountState } from './account';
+import { getJson, type AccountState } from './account';
 import { en } from './strings';
 
 const ERRORS: Record<MetaError, string> = {
@@ -42,20 +42,25 @@ export function useMeta(acc: AccountState) {
     [patch],
   );
 
+  const [signedOut, setSignedOut] = useState(false);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     let gone = false;
-    fetch('/api/meta')
-      .then((r) => (r.ok ? (r.json() as Promise<MetaView>) : null))
-      .then((view) => {
-        if (gone) return;
-        if (view) take(view);
-        else setMeta(null);
-      })
-      .catch(() => !gone && setMeta(null));
+    void getJson<MetaView>('/api/meta').then(({ status, data }) => {
+      if (gone) return;
+      setSignedOut(status === 401);
+      if (data) take(data);
+      else setMeta(null);
+    });
     return () => {
       gone = true;
     };
-  }, [take]);
+  }, [take, round]);
+  /** Loads again without leaving the page. */
+  const reload = useCallback(() => {
+    setMeta(undefined);
+    setRound((n) => n + 1);
+  }, []);
 
   const post = useCallback(
     async (path: string, body: unknown, key: string): Promise<boolean> => {
@@ -78,7 +83,7 @@ export function useMeta(acc: AccountState) {
   const buy = useCallback((id: string) => post('/api/meta/buy', { id }, id), [post]);
   const equip = useCallback((id: string) => post('/api/meta/equip', { id }, id), [post]);
 
-  return { meta, pending, error, setError, claim, buy, equip };
+  return { meta, pending, error, setError, claim, buy, equip, reload, signedOut };
 }
 
 export type MetaState = ReturnType<typeof useMeta>;

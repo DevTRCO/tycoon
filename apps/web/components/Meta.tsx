@@ -26,7 +26,7 @@ function MetaFrame({ screen, title, strap, children }: { screen: string; title: 
   const acc = useAccount();
   const state = useMeta(acc);
   const { out, go } = useGo(screen);
-  const { meta, error } = state;
+  const { meta, error, reload, signedOut } = state;
   return (
     <Frame
       screen={screen}
@@ -45,10 +45,16 @@ function MetaFrame({ screen, title, strap, children }: { screen: string; title: 
             </p>
           )}
           {meta === undefined && <p className="f-meta-wait">{en.metaLoading}</p>}
-          {meta === null && (
+          {meta === null && signedOut && (
+            <p className="f-soon warn" role="alert">
+              <span>{en.metaErrNoSession}</span>
+              <a href="/">{en.metaToStart}</a>
+            </p>
+          )}
+          {meta === null && !signedOut && (
             <p className="f-soon warn" role="alert">
               <span>{en.metaFailed}</span>
-              <button type="button" onClick={() => window.location.reload()}>
+              <button type="button" onClick={reload}>
                 {en.metaRetry}
               </button>
             </p>

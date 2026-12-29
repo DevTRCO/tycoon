@@ -106,7 +106,9 @@ async function openNeon(url: string): Promise<Db> {
   }
   const { Pool } = await import('@neondatabase/serverless');
   const { drizzle } = await import('drizzle-orm/neon-serverless');
-  const pool = new Pool({ connectionString: url });
+  // A serverless instance is frozen between requests and its sockets die meanwhile.
+  // Short-lived idle clients keep a thawed instance from querying on a dead one.
+  const pool = new Pool({ connectionString: url, idleTimeoutMillis: 5_000, connectionTimeoutMillis: 8_000 });
   // Idle clients can be dropped by the server; that must not crash the process.
   pool.on('error', (err: Error) => console.error('[@tycoon/db] idle connection error:', err.message));
   const db: Db = {

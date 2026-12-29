@@ -13,6 +13,22 @@ interface SessionResponse {
   refilled: boolean;
 }
 
+/**
+ * GET with two more tries on a network error or a server error, so one dropped
+ * connection does not show as a failure. 4xx answers are final.
+ */
+export async function getJson<T>(url: string): Promise<{ status: number; data: T | null }> {
+  let status = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 400 * attempt));
+    const response = await fetch(url, { cache: 'no-store' }).catch(() => null);
+    status = response?.status ?? 0;
+    if (response?.ok) return { status, data: (await response.json().catch(() => null)) as T | null };
+    if (status >= 400 && status < 500) break;
+  }
+  return { status, data: null };
+}
+
 export const ratingOf = (account: { rating?: number } | null | undefined) => account?.rating ?? START_RATING;
 
 /** undefined = still loading, null = no session yet. */
@@ -23,14 +39,11 @@ export function useAccount() {
 
   useEffect(() => {
     let gone = false;
-    fetch('/api/session')
-      .then((r) => (r.ok ? (r.json() as Promise<SessionResponse>) : null))
-      .then((data) => {
-        if (gone) return;
-        setAccount(data?.account ?? null);
-        if (data?.refilled) setNote(en.noteRefilled);
-      })
-      .catch(() => !gone && setAccount(null));
+    void getJson<SessionResponse>('/api/session').then(({ data }) => {
+      if (gone) return;
+      setAccount(data?.account ?? null);
+      if (data?.refilled) setNote(en.noteRefilled);
+    });
     return () => {
       gone = true;
     };
