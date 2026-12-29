@@ -102,6 +102,7 @@ export const matches = pgTable(
   {
     id: text('id').primaryKey(),
     tableId: text('table_id').notNull(),
+    /** Chips each human paid in at the start. 0 for every match since chips stopped being wagered. */
     ante: integer('ante').notNull(),
     status: text('status', { enum: MATCH_STATUSES }).notNull().default('started'),
     players: jsonb('players').$type<MatchPlayer[]>().notNull(),
@@ -114,8 +115,8 @@ export const matches = pgTable(
   },
   (t) => [
     check('matches_status_valid', sql`${t.status} in ('started', 'settled', 'refunded')`),
-    check('matches_ante_positive', sql`${t.ante} > 0`),
-    // Only open matches are ever searched by player (refill check).
+    check('matches_ante_not_negative', sql`${t.ante} >= 0`),
+    // From when open matches were searched by player; kept so that no migration has to drop it.
     index('matches_started_players_idx')
       .using('gin', t.players)
       .where(sql`status = 'started'`),

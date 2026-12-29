@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, type CSSProperties, type MutableRefObject } from 'react';
+import { memo, useLayoutEffect, useRef, type CSSProperties, type MutableRefObject } from 'react';
 import type { PlayerId } from '@tycoon/engine';
 import { CardView } from './CardView';
 import { setLabel } from './hints';
@@ -23,7 +23,7 @@ interface Props {
  * The trick as a physical heap: the newest play lies on top as a tight fan,
  * earlier plays are pushed down-left underneath it and stay there until the trick is swept.
  */
-export function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Props) {
+export const Pile = memo(function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Props) {
   const stack = useRef<HTMLDivElement>(null);
   const flown = useRef(new Set<string>());
 
@@ -171,4 +171,4 @@ export function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Prop
       </div>
     </div>
   );
-}
+});

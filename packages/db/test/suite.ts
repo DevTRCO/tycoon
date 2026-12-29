@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DAILY_BONUS,
   DAILY_BONUS_INTERVAL_MS,
-  REFILL_AMOUNT,
   START_CHIPS,
   START_RATING,
   buyItem,
@@ -19,8 +18,8 @@ import {
   leaderboard,
   migrate,
   recordSoloMatch,
-  refillIfBroke,
   refundMatch,
+  refundStaleMatches,
   settleMatch,
   startMatch,
 } from '../src/index';
@@ -87,10 +86,9 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
     }
 
     const chipsOf = async (id: string) => (await getAccount(db, id))!.chips;
-    const four = (matchId: string, ante = 100, mode: 'ranked' | 'friends' = 'friends') => ({
+    const four = (matchId: string, mode: 'ranked' | 'friends' = 'friends') => ({
       matchId,
       tableId: 't1',
-      ante,
       mode,
       players: [
         { id: 'a', bot: false },
@@ -99,6 +97,18 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         { id: 'bot2', bot: true },
       ],
     });
+
+    /**
+     * A running match as it was booked while chips were still wagered: the ante is debited from
+     * a and b and the match is 'started'. Production still holds such rows.
+     */
+    async function stakedMatch(matchId: string, ante: number, startedAt: number, mode: 'ranked' | 'friends' = 'friends') {
+      await db.orm.insert(matches).values({ ...four(matchId, mode), id: matchId, ante, status: 'started', createdAt: new Date(startedAt) });
+      for (const userId of ['a', 'b']) {
+        await db.orm.update(users).set({ chips: sql`${users.chips} - ${ante}` }).where(eq(users.id, userId));
+        await db.orm.insert(ledger).values({ userId, delta: -ante, reason: 'ante', matchId });
+      }
+    }
 
     describe('accounts', () => {
       it('signs a user up exactly once with START_CHIPS', async () => {
@@ -140,7 +150,6 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await expect(ensureUser(db, { id: 'a', name: '   ' })).rejects.toThrow(TypeError);
         expect(await getAccount(db, 'nobody')).toBeNull();
         await expect(claimDailyBonus(db, 'nobody')).rejects.toThrow(/unknown user/);
-        await expect(refillIfBroke(db, 'nobody')).rejects.toThrow(/unknown user/);
       });
     });
 
@@ -177,135 +186,35 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
       });
     });
 
-    describe('refill', () => {
-      it('tops a broke user up to REFILL_AMOUNT', async () => {
-        await signup('a');
-        await setChips('a', 40);
-        const res = await refillIfBroke(db, 'a', T0);
-        expect(res.granted).toBe(true);
-        expect(res.account.chips).toBe(REFILL_AMOUNT);
-        const rows = await ledgerRows('a');
-        expect(rows.at(-1)).toMatchObject({ delta: REFILL_AMOUNT - 40, reason: 'refill' });
-        // No longer broke: second call is a no-op.
-        expect((await refillIfBroke(db, 'a', T0)).granted).toBe(false);
-        expect(await chipsOf('a')).toBe(REFILL_AMOUNT);
-        await expectInvariant();
-      });
-
-      it('does nothing at or above the threshold', async () => {
-        await signup('a');
-        await setChips('a', 100);
-        const res = await refillIfBroke(db, 'a', T0);
-        expect(res.granted).toBe(false);
-        expect(res.account.chips).toBe(100);
-      });
-
-      it('grants once for concurrent calls', async () => {
-        await signup('a');
-        await setChips('a', 0);
-        const results = await Promise.all(Array.from({ length: 5 }, () => refillIfBroke(db, 'a', T0)));
-        expect(results.filter((r) => r.granted)).toHaveLength(1);
-        expect(await chipsOf('a')).toBe(REFILL_AMOUNT);
-        await expectInvariant();
-      });
-
-      it('does not refill while the user sits in a started match, but does afterwards', async () => {
+    describe('startMatch (older table servers)', () => {
+      it('records the match and leaves every balance alone', async () => {
         await signup('a', 'b');
-        await setChips('a', 100);
-        expect(await startMatch(db, four('m1'))).toEqual({ ok: true });
-        expect(await chipsOf('a')).toBe(0);
-        expect((await refillIfBroke(db, 'a', T0)).granted).toBe(false);
-        expect(await chipsOf('a')).toBe(0);
-
-        // a finishes last: still 0 chips, match over -> refill allowed.
-        expect((await settleMatch(db, { matchId: 'm1', standings: ['b', 'bot1', 'bot2', 'a'] })).ok).toBe(true);
-        const res = await refillIfBroke(db, 'a', T0);
-        expect(res.granted).toBe(true);
-        expect(res.account.chips).toBe(REFILL_AMOUNT);
-        await expectInvariant();
-      });
-    });
-
-    describe('startMatch', () => {
-      it('debits the ante from every human and records the match', async () => {
-        await signup('a', 'b');
-        expect(await startMatch(db, four('m1', 1_000))).toEqual({ ok: true });
-        expect(await chipsOf('a')).toBe(START_CHIPS - 1_000);
-        expect(await chipsOf('b')).toBe(START_CHIPS - 1_000);
-        expect((await ledgerRows('a')).at(-1)).toMatchObject({ delta: -1_000, reason: 'ante', matchId: 'm1' });
+        await setChips('b', 0);
+        // The ante such a table server still sends is ignored.
+        expect(await startMatch(db, { ...four('m1'), ante: 1_000 } as ReturnType<typeof four>)).toEqual({ ok: true });
+        expect(await chipsOf('a')).toBe(START_CHIPS);
+        expect(await chipsOf('b')).toBe(0);
+        expect((await ledgerRows('a')).filter((r) => r.matchId)).toHaveLength(0);
         const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'm1'));
-        expect(m).toMatchObject({ tableId: 't1', ante: 1_000, status: 'started', standings: null });
+        expect(m).toMatchObject({ tableId: 't1', ante: 0, status: 'started', standings: null, mode: 'friends' });
         expect(m!.players).toEqual(four('m1').players);
         expect(await getAccount(db, 'bot1')).toBeNull();
         await expectInvariant();
       });
 
-      it('debits nobody when someone is broke and lists them', async () => {
-        await signup('a', 'b', 'c');
-        await setChips('b', 999);
-        const res = await startMatch(db, {
-          matchId: 'm1',
-          tableId: 't1',
-          ante: 1_000,
-          players: [
-            { id: 'a', bot: false },
-            { id: 'b', bot: false },
-            { id: 'c', bot: false },
-            { id: 'ghost', bot: false }, // no account at all
-          ],
-        });
-        expect(res).toEqual({ ok: false, broke: ['b', 'ghost'] });
-        expect(await chipsOf('a')).toBe(START_CHIPS);
-        expect(await chipsOf('b')).toBe(999);
-        expect(await chipsOf('c')).toBe(START_CHIPS);
-        expect(await db.orm.select().from(matches)).toHaveLength(0);
-        // The same match id can be started once everybody can pay.
-        await setChips('b', 1_000);
-        await ensureUser(db, { id: 'ghost', name: 'Ghost' }, T0);
-        expect((await startMatch(db, { ...four('m1', 1_000), players: [
-          { id: 'a', bot: false },
-          { id: 'b', bot: false },
-          { id: 'c', bot: false },
-          { id: 'ghost', bot: false },
-        ] })).ok).toBe(true);
-        expect(await chipsOf('b')).toBe(0);
-        await expectInvariant();
-      });
-
       it('is idempotent by matchId, sequentially and concurrently', async () => {
         await signup('a', 'b');
-        await setChips('a', 100); // exactly one ante: a repeat must not report "broke"
         const results = await Promise.all(Array.from({ length: 5 }, () => startMatch(db, four('m1'))));
         for (const r of results) expect(r).toEqual({ ok: true });
-        expect(await startMatch(db, four('m1'))).toEqual({ ok: true });
-        expect(await chipsOf('a')).toBe(0);
-        expect(await chipsOf('b')).toBe(START_CHIPS - 100);
-        expect((await ledgerRows('a')).filter((r) => r.reason === 'ante')).toHaveLength(1);
-        await expectInvariant();
-      });
-
-      it('keeps balances consistent for concurrent different matches sharing players', async () => {
-        await signup('a', 'b');
-        await setChips('a', 300);
-        const results = await Promise.all(
-          Array.from({ length: 6 }, (_, i) => {
-            const input = four(`m${i}`);
-            // alternate the player order to provoke lock-order problems
-            return startMatch(db, i % 2 ? { ...input, players: [...input.players].reverse() } : input);
-          }),
-        );
-        expect(results.filter((r) => r.ok)).toHaveLength(3);
-        for (const r of results) if (!r.ok) expect(r.broke).toEqual(['a']);
-        expect(await chipsOf('a')).toBe(0);
-        expect(await chipsOf('b')).toBe(START_CHIPS - 300);
-        await expectInvariant();
+        expect(await startMatch(db, { ...four('m1'), tableId: 'other' })).toEqual({ ok: true });
+        const rows = await db.orm.select().from(matches);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.tableId).toBe('t1');
       });
 
       it('throws on invalid input', async () => {
         await signup('a', 'b');
         const base = four('m1');
-        await expect(startMatch(db, { ...base, ante: 50 })).rejects.toThrow(RangeError);
-        await expect(startMatch(db, { ...base, ante: 150 })).rejects.toThrow(RangeError);
         await expect(startMatch(db, { ...base, matchId: '' })).rejects.toThrow(TypeError);
         await expect(startMatch(db, { ...base, tableId: '' })).rejects.toThrow(TypeError);
         await expect(startMatch(db, { ...base, players: base.players.slice(0, 2) })).rejects.toThrow(RangeError);
@@ -318,87 +227,91 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await expect(
           startMatch(db, { ...base, players: [...base.players.slice(0, 3), { id: '', bot: true }] }),
         ).rejects.toThrow(TypeError);
-        expect(await chipsOf('a')).toBe(START_CHIPS);
+        expect(await db.orm.select().from(matches)).toHaveLength(0);
       });
     });
 
     describe('settleMatch', () => {
-      it('pays 55/30/15/0 with bots present and counts stats', async () => {
+      it('records the match with its result and moves no chips', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1', 1_000));
-        // pot 4000 -> 2200 / 1200 / 600 / 0
-        const res = await settleMatch(db, { matchId: 'm1', standings: ['a', 'bot1', 'b', 'bot2'] });
-        expect(res).toEqual({ ok: true, net: { a: 1_200, b: -400 }, rating: null });
-        expect(await getAccount(db, 'a', T0)).toMatchObject({
-          chips: START_CHIPS + 1_200,
-          matchesPlayed: 1,
-          matchesWon: 1,
-        });
-        expect(await getAccount(db, 'b', T0)).toMatchObject({
-          chips: START_CHIPS - 400,
-          matchesPlayed: 1,
-          matchesWon: 0,
-        });
-        expect((await ledgerRows('a')).at(-1)).toMatchObject({ delta: 2_200, reason: 'payout', matchId: 'm1' });
-        expect((await ledgerRows('b')).at(-1)).toMatchObject({ delta: 600, reason: 'payout', matchId: 'm1' });
+        const res = await settleMatch(db, { ...four('m1'), standings: ['a', 'bot1', 'b', 'bot2'] });
+        expect(res).toEqual({ ok: true, rating: null });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS, matchesPlayed: 1, matchesWon: 1 });
+        expect(await getAccount(db, 'b', T0)).toMatchObject({ chips: START_CHIPS, matchesPlayed: 1, matchesWon: 0 });
+        expect((await ledgerRows('a')).map((r) => r.reason)).toEqual(['signup']);
+        expect((await ledgerRows('b')).map((r) => r.reason)).toEqual(['signup']);
         const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'm1'));
-        expect(m).toMatchObject({ status: 'settled', standings: ['a', 'bot1', 'b', 'bot2'] });
+        expect(m).toMatchObject({ tableId: 't1', ante: 0, mode: 'friends', status: 'settled', standings: ['a', 'bot1', 'b', 'bot2'] });
+        expect(m!.players).toEqual(four('m1').players);
         expect(m!.settledAt).toBeInstanceOf(Date);
         await expectInvariant();
       });
 
-      it('does not count a win when a bot wins, and books the last place as 0', async () => {
+      it('a ranked match alone changes the rating and nothing about the chips', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1'));
-        const res = await settleMatch(db, { matchId: 'm1', standings: ['bot1', 'a', 'bot2', 'b'] });
-        expect(res).toEqual({ ok: true, net: { a: 20, b: -100 }, rating: null });
-        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS + 20, matchesWon: 0 });
-        expect(await getAccount(db, 'b', T0)).toMatchObject({ chips: START_CHIPS - 100, matchesPlayed: 1 });
+        const res = await settleMatch(db, { ...four('m1', 'ranked'), standings: ['a', 'bot1', 'bot2', 'b'] });
+        expect(res).toEqual({ ok: true, rating: { a: { before: 1000, after: 1030 }, b: { before: 1000, after: 970 } } });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS, rating: 1030, matchesWon: 1 });
+        expect(await getAccount(db, 'b', T0)).toMatchObject({ chips: START_CHIPS, rating: 970, matchesWon: 0 });
+        expect((await db.orm.select().from(ledger)).map((r) => r.reason)).toEqual(['signup', 'signup']);
         await expectInvariant();
       });
 
-      it('is zero-sum among humans without bots (3 and 5 players)', async () => {
-        await signup('a', 'b', 'c', 'd', 'e');
-        const three = ['a', 'b', 'c'].map((id) => ({ id, bot: false }));
-        await startMatch(db, { matchId: 'm3', tableId: 't', ante: 100, players: three, mode: 'friends' });
-        expect(await settleMatch(db, { matchId: 'm3', standings: ['c', 'a', 'b'] })).toEqual({
-          ok: true,
-          net: { c: 95, a: 5, b: -100 },
-          rating: null,
-        });
-        const five = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, bot: false }));
-        await startMatch(db, { matchId: 'm5', tableId: 't', ante: 1_000, players: five, mode: 'friends' });
-        const res = await settleMatch(db, { matchId: 'm5', standings: ['e', 'd', 'c', 'b', 'a'] });
-        expect(res).toEqual({ ok: true, net: { e: 1_500, d: 350, c: -250, b: -600, a: -1_000 }, rating: null });
-        const total = (await leaderboard(db, 10)).reduce((sum, u) => sum + u.chips, 0);
-        expect(total).toBe(5 * START_CHIPS);
+      it('a friends match moves goals and the season and nothing else', async () => {
+        await signup('a', 'b');
+        const res = await settleMatch(db, { ...four('m1', 'friends'), standings: ['a', 'bot1', 'bot2', 'b'] }, T0);
+        expect(res).toEqual({ ok: true, rating: null });
+        for (const id of ['a', 'b']) {
+          expect(await getAccount(db, id, T0)).toMatchObject({ chips: START_CHIPS, rating: START_RATING });
+          expect((await ledgerRows(id)).map((r) => r.reason)).toEqual(['signup']);
+          const meta = (await getMeta(db, id, T0))!;
+          expect(meta.season.points).toBeGreaterThan(0);
+          expect([...meta.goals.daily, ...meta.goals.weekly].some((g) => g.progress > 0)).toBe(true);
+        }
+      });
+
+      it('also settles a match an older table server announced first (old call shape)', async () => {
+        await signup('a', 'b');
+        await startMatch(db, four('m1', 'ranked'));
+        const res = await settleMatch(db, { matchId: 'm1', standings: ['bot1', 'a', 'bot2', 'b'] });
+        expect(res).toMatchObject({ ok: true, rating: { a: { before: 1000 }, b: { before: 1000 } } });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS, matchesPlayed: 1, matchesWon: 0 });
+        const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'm1'));
+        expect(m).toMatchObject({ status: 'settled', ante: 0 });
+        await expectInvariant();
+      });
+
+      it('gives the ante back when a match from before the change is settled, and rates it', async () => {
+        await signup('a', 'b');
+        await stakedMatch('old', 1_000, T0, 'ranked');
+        expect(await chipsOf('a')).toBe(START_CHIPS - 1_000);
+        // Whether the result comes in the old shape or the new one makes no difference.
+        const res = await settleMatch(db, { ...four('old', 'friends'), tableId: 'elsewhere', standings: ['a', 'bot1', 'bot2', 'b'] });
+        expect(res).toEqual({ ok: true, rating: { a: { before: 1000, after: 1030 }, b: { before: 1000, after: 970 } } });
+        expect(await chipsOf('a')).toBe(START_CHIPS);
+        expect(await chipsOf('b')).toBe(START_CHIPS);
+        expect((await ledgerRows('b')).at(-1)).toMatchObject({ delta: 1_000, reason: 'refund', matchId: 'old' });
+        await settleMatch(db, { matchId: 'old', standings: ['a', 'bot1', 'bot2', 'b'] });
+        expect(await chipsOf('a')).toBe(START_CHIPS);
         await expectInvariant();
       });
 
       it('is idempotent, sequentially and concurrently', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1', 1_000));
-        const input = { matchId: 'm1', standings: ['a', 'bot1', 'b', 'bot2'] };
+        const input = { ...four('m1'), standings: ['a', 'bot1', 'b', 'bot2'] };
         const results = await Promise.all(Array.from({ length: 5 }, () => settleMatch(db, input)));
-        for (const r of results) expect(r).toEqual({ ok: true, net: { a: 1_200, b: -400 }, rating: null });
+        for (const r of results) expect(r).toEqual({ ok: true, rating: null });
         // A repeat with different standings still reports the first settlement.
-        expect(await settleMatch(db, { matchId: 'm1', standings: ['b', 'a', 'bot1', 'bot2'] })).toEqual({
-          ok: true,
-          net: { a: 1_200, b: -400 },
-          rating: null,
-        });
-        expect(await getAccount(db, 'a', T0)).toMatchObject({
-          chips: START_CHIPS + 1_200,
-          matchesPlayed: 1,
-          matchesWon: 1,
-        });
-        expect((await ledgerRows('a')).filter((r) => r.reason === 'payout')).toHaveLength(1);
+        expect(await settleMatch(db, { ...input, standings: ['b', 'a', 'bot1', 'bot2'] })).toEqual({ ok: true, rating: null });
+        expect(await settleMatch(db, { matchId: 'm1', standings: ['b', 'a', 'bot1', 'bot2'] })).toEqual({ ok: true, rating: null });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS, matchesPlayed: 1, matchesWon: 1 });
+        expect(await getAccount(db, 'b', T0)).toMatchObject({ matchesPlayed: 1, matchesWon: 0 });
+        expect(await db.orm.select().from(matches)).toHaveLength(1);
         await expectInvariant();
       });
 
       it('rejects unknown matches and wrong standings without booking', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1'));
         expect(await settleMatch(db, { matchId: 'nope', standings: ['a', 'b', 'bot1', 'bot2'] })).toEqual({
           ok: false,
           error: 'unknownMatch',
@@ -411,13 +324,46 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
           [],
         ];
         for (const standings of bad) {
-          expect(await settleMatch(db, { matchId: 'm1', standings })).toEqual({ ok: false, error: 'badStandings' });
+          expect(await settleMatch(db, { ...four('m1'), standings })).toEqual({ ok: false, error: 'badStandings' });
         }
-        expect(await chipsOf('a')).toBe(START_CHIPS - 100);
-        const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'm1'));
+        // Nothing was recorded for a result that was refused.
+        expect(await db.orm.select().from(matches)).toHaveLength(0);
+        await startMatch(db, four('m2'));
+        for (const standings of bad) {
+          expect(await settleMatch(db, { matchId: 'm2', standings })).toEqual({ ok: false, error: 'badStandings' });
+        }
+        const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'm2'));
         expect(m!.status).toBe('started');
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS, matchesPlayed: 0 });
         // Still settleable with correct standings.
-        expect((await settleMatch(db, { matchId: 'm1', standings: ['a', 'b', 'bot1', 'bot2'] })).ok).toBe(true);
+        expect((await settleMatch(db, { matchId: 'm2', standings: ['a', 'b', 'bot1', 'bot2'] })).ok).toBe(true);
+        expect((await settleMatch(db, { ...four('m1'), standings: ['a', 'b', 'bot1', 'bot2'] })).ok).toBe(true);
+      });
+
+      it('refuses a broken match record instead of throwing', async () => {
+        await signup('a', 'b');
+        const base = { ...four('m1'), standings: ['a', 'b', 'bot1', 'bot2'] };
+        const broken = [
+          { ...base, tableId: '' },
+          { ...base, tableId: undefined },
+          { ...base, players: undefined },
+          { ...base, players: base.players.slice(0, 2) },
+          { ...base, players: [...base.players.slice(0, 3), { id: 'a', bot: true }] },
+          { ...base, players: 'everybody' as never },
+          { ...base, mode: 'solo' as never },
+        ];
+        for (const input of broken) expect(await settleMatch(db, input)).toEqual({ ok: false, error: 'badMatch' });
+        expect(await db.orm.select().from(matches)).toHaveLength(0);
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ matchesPlayed: 0 });
+      });
+
+      it('skips a seat without an account', async () => {
+        await signup('a');
+        const res = await settleMatch(db, { ...four('m1', 'ranked'), standings: ['b', 'a', 'bot1', 'bot2'] });
+        expect(res).toMatchObject({ ok: true, rating: { a: { before: 1000 } } });
+        expect(res.ok && res.rating && 'b' in res.rating).toBe(false);
+        expect(await getAccount(db, 'b')).toBeNull();
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ matchesPlayed: 1 });
       });
     });
 
@@ -436,10 +382,15 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
 
       it('moves ratings by place in a ranked match and reports before/after', async () => {
         await signup('a', 'b', 'c', 'd');
-        await startMatch(db, { matchId: 'r1', tableId: 't', ante: 100, mode: 'ranked', players: humans(['a', 'b', 'c', 'd'], []) });
+        const res = await settleMatch(db, {
+          matchId: 'r1',
+          tableId: 't',
+          mode: 'ranked',
+          players: humans(['a', 'b', 'c', 'd'], []),
+          standings: ['c', 'a', 'd', 'b'],
+        });
         const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'r1'));
         expect(m!.mode).toBe('ranked');
-        const res = await settleMatch(db, { matchId: 'r1', standings: ['c', 'a', 'd', 'b'] });
         expect(res).toMatchObject({
           ok: true,
           rating: {
@@ -455,33 +406,34 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
 
       it('counts half against bots only, and full with two humans at the table', async () => {
         await signup('a', 'b');
-        await startMatch(db, { matchId: 'r1', tableId: 't', ante: 100, mode: 'ranked', players: humans(['a'], ['bot1', 'bot2', 'bot3']) });
-        expect(await settleMatch(db, { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'bot3'] })).toMatchObject({
+        const alone = { tableId: 't', mode: 'ranked' as const, players: humans(['a'], ['bot1', 'bot2', 'bot3']) };
+        expect(await settleMatch(db, { ...alone, matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'bot3'] })).toMatchObject({
           rating: { a: { before: 1000, after: 1015 } },
         });
-        await startMatch(db, { matchId: 'r2', tableId: 't', ante: 100, mode: 'ranked', players: humans(['a'], ['bot1', 'bot2', 'bot3']) });
-        expect(await settleMatch(db, { matchId: 'r2', standings: ['bot1', 'bot2', 'a', 'bot3'] })).toMatchObject({
+        expect(await settleMatch(db, { ...alone, matchId: 'r2', standings: ['bot1', 'bot2', 'a', 'bot3'] })).toMatchObject({
           rating: { a: { before: 1015, after: 1009 } },
         });
-        await startMatch(db, four('r3', 100, 'ranked'));
-        expect(await settleMatch(db, { matchId: 'r3', standings: ['bot1', 'b', 'bot2', 'a'] })).toMatchObject({
+        expect(await settleMatch(db, { ...four('r3', 'ranked'), standings: ['bot1', 'b', 'bot2', 'a'] })).toMatchObject({
           rating: { a: { before: 1009, after: 979 }, b: { before: 1000, after: 1012 } },
         });
       });
 
       it('defaults to ranked when no mode is given', async () => {
-        await signup('a');
-        await startMatch(db, { matchId: 'r1', tableId: 't', ante: 100, players: humans(['a'], ['bot1', 'bot2', 'bot3']) });
-        const res = await settleMatch(db, { matchId: 'r1', standings: ['bot1', 'bot2', 'bot3', 'a'] });
+        await signup('a', 'b');
+        const players = humans(['a'], ['bot1', 'bot2', 'bot3']);
+        const res = await settleMatch(db, { matchId: 'r1', tableId: 't', players, standings: ['bot1', 'bot2', 'bot3', 'a'] });
         expect(res).toMatchObject({ rating: { a: { before: 1000, after: 985 } } });
+        await startMatch(db, { matchId: 'r2', tableId: 't', players: humans(['b'], ['bot1', 'bot2', 'bot3']) });
+        expect(await settleMatch(db, { matchId: 'r2', standings: ['bot1', 'bot2', 'bot3', 'b'] })).toMatchObject({
+          rating: { b: { before: 1000, after: 985 } },
+        });
       });
 
       it('leaves ratings alone in friends matches', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('f1', 100, 'friends'));
+        const res = await settleMatch(db, { ...four('f1', 'friends'), standings: ['a', 'bot1', 'bot2', 'b'] });
         const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'f1'));
         expect(m!.mode).toBe('friends');
-        const res = await settleMatch(db, { matchId: 'f1', standings: ['a', 'bot1', 'bot2', 'b'] });
         expect(res).toMatchObject({ ok: true, rating: null });
         expect([await ratingOf('a'), await ratingOf('b')]).toEqual([1000, 1000]);
         expect(await getAccount(db, 'a', T0)).toMatchObject({ matchesPlayed: 1, matchesWon: 1 });
@@ -489,43 +441,55 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
 
       it('applies a settlement once, however often and however concurrently it is sent', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('r1', 100, 'ranked'));
-        const input = { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'b'] };
+        const input = { ...four('r1', 'ranked'), standings: ['a', 'bot1', 'bot2', 'b'] };
         const expected = { a: { before: 1000, after: 1030 }, b: { before: 1000, after: 970 } };
         const results = await Promise.all(Array.from({ length: 5 }, () => settleMatch(db, input)));
-        for (const r of results) expect(r).toMatchObject({ ok: true, rating: expected });
+        for (const r of results) expect(r).toEqual({ ok: true, rating: expected });
         // Different standings on a repeat change nothing and report the first result.
-        expect(await settleMatch(db, { matchId: 'r1', standings: ['b', 'a', 'bot1', 'bot2'] })).toMatchObject({
+        expect(await settleMatch(db, { matchId: 'r1', standings: ['b', 'a', 'bot1', 'bot2'] })).toEqual({
           ok: true,
-          net: { a: 120, b: -100 },
           rating: expected,
         });
         expect([await ratingOf('a'), await ratingOf('b')]).toEqual([1030, 970]);
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ matchesPlayed: 1 });
       });
 
       it('never drops below 0', async () => {
         await signup('a', 'b');
         await db.orm.update(users).set({ rating: 10 }).where(eq(users.id, 'b'));
-        await startMatch(db, four('r1', 100, 'ranked'));
-        const res = await settleMatch(db, { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'b'] });
+        const res = await settleMatch(db, { ...four('r1', 'ranked'), standings: ['a', 'bot1', 'bot2', 'b'] });
         expect(res).toMatchObject({ rating: { b: { before: 10, after: 0 } } });
         expect(await ratingOf('b')).toBe(0);
       });
 
       it('does not move on refund, and rejects an unknown mode', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('r1', 100, 'ranked'));
+        await startMatch(db, four('r1', 'ranked'));
         await refundMatch(db, 'r1');
-        expect(await settleMatch(db, { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'b'] })).toEqual({ ok: false, error: 'refunded' });
+        expect(await settleMatch(db, { ...four('r1', 'ranked'), standings: ['a', 'bot1', 'bot2', 'b'] })).toEqual({ ok: false, error: 'refunded' });
         expect([await ratingOf('a'), await ratingOf('b')]).toEqual([1000, 1000]);
         await expect(startMatch(db, { ...four('r2'), mode: 'solo' as never })).rejects.toThrow(RangeError);
       });
     });
 
     describe('refundMatch', () => {
-      it('returns the ante once and blocks later settlement', async () => {
+      it('closes a match without an ante and blocks later settlement, without moving chips', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1', 1_000));
+        await startMatch(db, four('m1'));
+        const results = await Promise.all([refundMatch(db, 'm1'), refundMatch(db, 'm1'), refundMatch(db, 'm1')]);
+        for (const r of results) expect(r).toEqual({ ok: true });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS, matchesPlayed: 0 });
+        expect((await ledgerRows('a')).map((r) => r.reason)).toEqual(['signup']);
+        expect(await settleMatch(db, { matchId: 'm1', standings: ['a', 'b', 'bot1', 'bot2'] })).toEqual({
+          ok: false,
+          error: 'refunded',
+        });
+        await expectInvariant();
+      });
+
+      it('returns the ante of a match from before the change once', async () => {
+        await signup('a', 'b');
+        await stakedMatch('m1', 1_000, T0);
         const results = await Promise.all([refundMatch(db, 'm1'), refundMatch(db, 'm1'), refundMatch(db, 'm1')]);
         for (const r of results) expect(r).toEqual({ ok: true });
         expect(await refundMatch(db, 'm1')).toEqual({ ok: true });
@@ -542,26 +506,56 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
 
       it('does not refund settled or unknown matches', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1'));
+        await stakedMatch('m1', 100, T0);
         await settleMatch(db, { matchId: 'm1', standings: ['a', 'b', 'bot1', 'bot2'] });
-        const before = await chipsOf('a');
         expect(await refundMatch(db, 'm1')).toEqual({ ok: false });
         expect(await refundMatch(db, 'nope')).toEqual({ ok: false });
-        expect(await chipsOf('a')).toBe(before);
+        expect(await chipsOf('a')).toBe(START_CHIPS);
         await expectInvariant();
       });
 
-      it('settle and refund racing each other book exactly one of them', async () => {
+      it('settle and refund racing each other give the ante back exactly once', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1', 1_000));
+        await stakedMatch('m1', 1_000, T0);
         const [settled, refunded] = await Promise.all([
           settleMatch(db, { matchId: 'm1', standings: ['a', 'b', 'bot1', 'bot2'] }),
           refundMatch(db, 'm1'),
         ]);
         expect(settled.ok).not.toBe(refunded.ok);
         const rows = [...(await ledgerRows('a')), ...(await ledgerRows('b'))];
-        expect(rows.filter((r) => r.reason === 'payout' || r.reason === 'refund')).toHaveLength(2);
+        expect(rows.filter((r) => r.reason === 'refund')).toHaveLength(2);
+        expect(await chipsOf('a')).toBe(START_CHIPS);
         await expectInvariant();
+      });
+    });
+
+    describe('refundStaleMatches', () => {
+      const HOUR = 60 * 60 * 1000;
+
+      it('still refunds a match that was started with an ante before the change', async () => {
+        await signup('a', 'b');
+        await stakedMatch('old', 1_000, T0);
+        await stakedMatch('recent', 100, T0 + 3 * HOUR);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 1_100);
+        expect(await refundStaleMatches(db, 2 * HOUR, T0 + 4 * HOUR)).toBe(1);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 100);
+        expect(await chipsOf('b')).toBe(START_CHIPS - 100);
+        expect((await ledgerRows('a')).at(-1)).toMatchObject({ delta: 1_000, reason: 'refund', matchId: 'old' });
+        const status = async (id: string) => (await db.orm.select().from(matches).where(eq(matches.id, id)))[0]!.status;
+        expect([await status('old'), await status('recent')]).toEqual(['refunded', 'started']);
+        expect(await refundStaleMatches(db, 2 * HOUR, T0 + 4 * HOUR)).toBe(0);
+        await expectInvariant();
+      });
+
+      it('leaves matches without an ante alone', async () => {
+        await signup('a', 'b');
+        await startMatch(db, four('m1'));
+        await db.orm.update(matches).set({ createdAt: new Date(T0) }).where(eq(matches.id, 'm1'));
+        expect(await refundStaleMatches(db, 2 * HOUR, T0 + 4 * HOUR)).toBe(0);
+        const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'm1'));
+        expect(m!.status).toBe('started');
+        expect((await settleMatch(db, { matchId: 'm1', standings: ['a', 'b', 'bot1', 'bot2'] })).ok).toBe(true);
+        expect(await chipsOf('a')).toBe(START_CHIPS);
       });
     });
 
@@ -570,10 +564,9 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await signup('a', 'b', 'c');
         await claimDailyBonus(db, 'a', T0);
         await claimDailyBonus(db, 'a', T0 + 5);
-        const table = (matchId: string, ante: number) => ({
+        const table = (matchId: string) => ({
           matchId,
           tableId: 't',
-          ante,
           players: [
             { id: 'a', bot: false },
             { id: 'b', bot: false },
@@ -581,35 +574,26 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
             { id: 'bot', bot: true },
           ],
         });
-        expect((await startMatch(db, table('m1', 10_000))).ok).toBe(true);
-        await startMatch(db, table('m1', 10_000));
-        await settleMatch(db, { matchId: 'm1', standings: ['bot', 'a', 'b', 'c'] });
-        await settleMatch(db, { matchId: 'm1', standings: ['bot', 'a', 'b', 'c'] });
-        // c lost everything
-        expect(await chipsOf('c')).toBe(0);
-        expect(await startMatch(db, table('m2', 100))).toEqual({ ok: false, broke: ['c'] });
-        expect((await refillIfBroke(db, 'c', T0)).granted).toBe(true);
-        expect((await refillIfBroke(db, 'c', T0)).granted).toBe(false);
-        expect((await startMatch(db, table('m2', 1_000))).ok).toBe(true);
+        await settleMatch(db, { ...table('m1'), standings: ['bot', 'a', 'b', 'c'] });
+        await settleMatch(db, { ...table('m1'), standings: ['bot', 'a', 'b', 'c'] });
+        expect((await startMatch(db, table('m2'))).ok).toBe(true);
         await refundMatch(db, 'm2');
         await refundMatch(db, 'm2');
-        expect((await startMatch(db, table('m3', 100))).ok).toBe(true);
-        await settleMatch(db, { matchId: 'm3', standings: ['c', 'b', 'a', 'bot'] });
+        await settleMatch(db, { ...table('m3'), mode: 'friends', standings: ['c', 'b', 'a', 'bot'] });
         await claimDailyBonus(db, 'b', T0 + DAILY_BONUS_INTERVAL_MS);
         await ensureUser(db, { id: 'a', name: 'Renamed' }, T0);
 
-        expect(await chipsOf('a')).toBe(START_CHIPS + DAILY_BONUS + 2_000 - 40);
-        expect(await chipsOf('b')).toBe(START_CHIPS + DAILY_BONUS - 4_000 + 20);
-        expect(await chipsOf('c')).toBe(REFILL_AMOUNT + 120);
+        expect(await chipsOf('a')).toBe(START_CHIPS + DAILY_BONUS);
+        expect(await chipsOf('b')).toBe(START_CHIPS + DAILY_BONUS);
+        expect(await chipsOf('c')).toBe(START_CHIPS);
+        expect((await db.orm.select().from(ledger)).filter((r) => r.matchId)).toHaveLength(0);
         await expectInvariant();
       });
 
       it('never lets chips go negative', async () => {
         await signup('a', 'b');
         await setChips('a', 50);
-        expect(await startMatch(db, four('m1'))).toEqual({ ok: false, broke: ['a'] });
-        expect(await chipsOf('a')).toBe(50);
-        // The database itself refuses as well.
+        // The database itself refuses.
         await expect(db.orm.update(users).set({ chips: -1 }).where(eq(users.id, 'a'))).rejects.toThrow();
         await expect(
           db.orm.update(users).set({ chips: sql`${users.chips} - 51` }).where(eq(users.id, 'a')),
@@ -619,7 +603,7 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
 
       it('the unique ledger index refuses double bookings of a match', async () => {
         await signup('a', 'b');
-        await startMatch(db, four('m1'));
+        await stakedMatch('m1', 100, T0);
         await expect(
           db.orm.insert(ledger).values({ userId: 'a', delta: -100, reason: 'ante', matchId: 'm1' }),
         ).rejects.toThrow();
@@ -688,7 +672,7 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
     });
     /** One friends match of a and b against two bots, a first, settled at `now` with `stats` for a. */
     async function playMatch(id: string, now: number, stats: MatchStats | undefined, mode: 'ranked' | 'friends' = 'friends') {
-      expect((await startMatch(db, four(id, 100, mode))).ok).toBe(true);
+      expect((await startMatch(db, four(id, mode))).ok).toBe(true);
       return settleMatch(db, { matchId: id, standings: ['a', 'bot1', 'bot2', 'b'], stats: stats ? { a: stats } : undefined }, now);
     }
     const meta = async (id: string, now: number) => (await getMeta(db, id, now))!;

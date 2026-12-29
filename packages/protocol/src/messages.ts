@@ -8,18 +8,9 @@ export const TABLE_ID_PATTERN = /^[A-Za-z0-9_-]{4,32}$/;
 
 export type Visibility = 'public' | 'private';
 
-/** Ante per player in play-money chips. */
-export const STAKES = [100, 1_000, 10_000] as const;
-export type Stake = (typeof STAKES)[number];
-
-export function parseStake(value: unknown): Stake {
-  const n = Number(value);
-  return (STAKES as readonly number[]).includes(n) ? (n as Stake) : STAKES[0];
-}
-
 /**
- * ranked: public matchmaking, chips and rating. friends: private room by code, chips only.
- * solo: one human against three bots, neither chips nor rating.
+ * ranked: public matchmaking, played for rating. friends: private room by code, no rating.
+ * solo: one human against three bots, no rating. Chips are never at play in any mode.
  */
 export type Mode = 'ranked' | 'friends' | 'solo';
 export const MODES = ['ranked', 'friends', 'solo'] as const satisfies readonly Mode[];
@@ -68,8 +59,11 @@ export interface TicketPayload {
   pid: PlayerId;
   name: string;
   table: string;
-  /** Chip balance when the ticket was issued; lets the table turn away players who cannot afford the stake. */
-  chips: number;
+  /**
+   * Unused. Table servers from before chips stopped being wagered check it at the door, so the web app
+   * still sends a large constant; drop it once no such table server is deployed.
+   */
+  chips?: number;
   /** Equipped avatar, card back and table when the ticket was issued. */
   look?: Look;
   /** Epoch seconds. */
@@ -102,7 +96,7 @@ export type ClientMessage =
   /** Give up the seat in a running match for good; bot logic plays it out. */
   | { type: 'leave' };
 
-export type RejectReason = 'badTicket' | 'full' | 'inProgress' | 'replaced' | 'noChips';
+export type RejectReason = 'badTicket' | 'full' | 'inProgress' | 'replaced';
 
 /** WebSocket close codes used by the table server. */
 export const CLOSE_BAD_TICKET = 4002;
@@ -112,7 +106,6 @@ export const CLOSE_REPLACED = 4004;
 interface TableInfo {
   tableId: string;
   visibility: Visibility;
-  stake: Stake;
   mode: Mode;
   /** Rounds per match. */
   rounds: Rounds;
@@ -132,41 +125,42 @@ export type ServerMessage =
       view: PlayerView;
       events: GameEvent[];
       standings: PlayerId[] | null;
-      /** Net chip result per human once the match is settled. */
-      net: Record<PlayerId, number> | null;
       /** Rating change per human once a ranked match is settled; null otherwise. */
       rating?: Record<PlayerId, RatingChange> | null;
     })
   /** Somebody at the table (a player or a bot) sent a reaction. */
   | { type: 'emote'; from: PlayerId; emote: Emote }
   | { type: 'rejected'; reason: RejectReason }
-  | { type: 'error'; code: ErrorCode | 'badMessage' | 'notHost' | 'chipsUnavailable' };
+  | { type: 'error'; code: ErrorCode | 'badMessage' | 'notHost' };
 
 export interface RatingChange {
   before: number;
   after: number;
 }
 
-/** Signed requests from the table server to the web app, which owns the chips database. */
+/**
+ * Signed requests from the table server to the web app, which owns the database.
+ * No call carries or moves chips: matches are played for rating, goals and season points only.
+ */
 export type MatchCall =
-  | {
-      kind: 'start';
-      matchId: string;
-      tableId: string;
-      ante: Stake;
-      players: { id: PlayerId; bot: boolean }[];
-      /** Solo matches never reach the web app. Absent (older table server) means 'ranked'. */
-      mode?: 'ranked' | 'friends';
-    }
+  /**
+   * A finished ranked or friends match. Idempotent per matchId. With `tableId` and `bots` the web app
+   * records the match on the spot; without them (older table server) it must have been announced by 'start'.
+   * Kept small: the signed token must stay under 2000 characters (see `verifyToken`).
+   */
   | {
       kind: 'settle';
       matchId: string;
       standings: PlayerId[];
       /** Per human, for goals. Absent from older table servers. */
       stats?: Record<PlayerId, MatchStats>;
+      tableId?: string;
+      /** Which of the ids in `standings` are bots; everybody else is a human. */
+      bots?: PlayerId[];
+      /** Absent means 'ranked'. */
+      mode?: 'ranked' | 'friends';
     }
-  | { kind: 'refund'; matchId: string }
-  /** A finished solo match: counts for goals and the season, never for chips or rating. Idempotent per matchId. */
+  /** A finished solo match: counts for goals and the season, never for rating. Idempotent per matchId. */
   | {
       kind: 'solo';
       matchId: string;
@@ -176,8 +170,24 @@ export type MatchCall =
       rounds: Rounds;
       level: BotLevel;
       stats: MatchStats;
-    };
+    }
+  | LegacyMatchCall;
+
+/**
+ * Calls only table servers from before chips stopped being wagered send. The web app still answers them
+ * (an `ante` is ignored), so either side can be deployed first.
+ */
+export type LegacyMatchCall =
+  | {
+      kind: 'start';
+      matchId: string;
+      tableId: string;
+      ante?: number;
+      players: { id: PlayerId; bot: boolean }[];
+      mode?: 'ranked' | 'friends';
+    }
+  | { kind: 'refund'; matchId: string };
 
 export type MatchCallResult =
-  | { ok: true; net?: Record<PlayerId, number>; rating?: Record<PlayerId, RatingChange> | null }
-  | { ok: false; broke?: PlayerId[]; error?: string };
+  | { ok: true; rating?: Record<PlayerId, RatingChange> | null }
+  | { ok: false; error?: string };

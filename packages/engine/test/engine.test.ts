@@ -15,7 +15,6 @@ import {
   chooseBotAction,
   createMatch,
   legalPlays,
-  payout,
   standings,
   startNextRound,
   titlesFor,
@@ -643,7 +642,7 @@ describe('without Wheels', () => {
   });
 });
 
-describe('titles, standings and payout', () => {
+describe('titles and standings', () => {
   it('assigns titles by placement', () => {
     expect(titlesFor(['a', 'b', 'c', 'd'])).toEqual({
       a: 'tycoon',
@@ -660,13 +659,6 @@ describe('titles, standings and payout', () => {
       { scores: { a: 3, b: 3, c: 0 }, history: [['a', 'b', 'c'], ['b', 'a', 'c']] },
     );
     expect(standings(s)).toEqual(['b', 'a', 'c']);
-  });
-
-  it('splits the pot 55/30/15/0 and sums to zero', () => {
-    const net = payout(1000, ['a', 'b', 'c', 'd']);
-    expect(net).toEqual({ a: 1200, b: 200, c: -400, d: -1000 });
-    const odd = payout(33, ['a', 'b', 'c', 'd']);
-    expect(Object.values(odd).reduce((x, y) => x + y, 0)).toBe(0);
   });
 });
 
@@ -740,7 +732,7 @@ describe('full matches with bots', () => {
       }
       const perRound = (playerCount * (playerCount - 1)) / 2;
       expect(Object.values(state.scores).reduce((x, y) => x + y, 0)).toBe(perRound * 3);
-      expect(Object.values(payout(100, standings(state))).reduce((x, y) => x + y, 0)).toBe(0);
+      expect([...standings(state)].sort()).toEqual([...players].sort());
     }
   });
 });

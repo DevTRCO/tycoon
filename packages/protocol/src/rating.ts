@@ -41,5 +41,5 @@ export function tierFor(rating: number): Tier {
   };
 }
 
-// Lives next to the payout table so that the database package can use it too.
+// Lives in the engine so that the database package can use it too.
 export { ratingDeltas } from '@tycoon/engine';

@@ -50,5 +50,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "CREATE INDEX \"solo_matches_user_idx\" ON \"solo_matches\" USING btree (\"user_id\",\"created_at\");",
       "ALTER TABLE \"ledger\" ADD CONSTRAINT \"ledger_reason_valid\" CHECK (\"ledger\".\"reason\" in ('signup', 'daily_bonus', 'refill', 'ante', 'payout', 'refund', 'goal', 'season', 'shop'));"
     ]
+  },
+  {
+    "tag": "0003_relax_ante",
+    "statements": [
+      "ALTER TABLE \"matches\" DROP CONSTRAINT \"matches_ante_positive\";",
+      "ALTER TABLE \"matches\" ADD CONSTRAINT \"matches_ante_not_negative\" CHECK (\"matches\".\"ante\" >= 0);"
+    ]
   }
 ];

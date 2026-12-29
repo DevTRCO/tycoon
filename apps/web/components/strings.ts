@@ -48,7 +48,6 @@ export const en = {
   errNothingToGive: 'Nothing to give',
   errBadMessage: 'Invalid request',
   errNotHost: 'Only the host can do that',
-  errChipsUnavailable: 'Chips could not be booked',
 
   // Connection
   connecting: 'Connecting to the table',
@@ -59,7 +58,6 @@ export const en = {
   round: (n: number, of: number) => `Round ${n}/${of}`,
   roundInfo: 'Round info',
   solo: 'Solo',
-  stake: (amount: string) => `Stake ${amount}`,
   revolution: 'Revolution',
   counterRevolution: 'Counter revolution',
   leave: 'Leave',
@@ -163,9 +161,6 @@ export const en = {
   infoOf: (n: number) => `of ${n}`,
   infoMode: 'Mode',
   infoBots: 'Bots',
-  infoStake: 'Stake',
-  infoNoStake: 'No stake',
-  infoChips: (amount: string) => `${amount} chips`,
   infoRules: 'Rules',
   infoOn: 'On',
   infoOff: 'Off',
@@ -253,7 +248,7 @@ export const en = {
 
   // ---------- App ----------
   appName: 'Tycoon',
-  appDescription: 'Tycoon card game with play money',
+  appDescription: 'Tycoon card game',
   pageTitle: (screen: string) => (screen === 'Tycoon' ? 'Tycoon' : `${screen} | Tycoon`),
 
   // ---------- Frame ----------
@@ -293,7 +288,6 @@ export const en = {
   saveFailed: 'That did not work. Try again.',
 
   // ---------- Account notes ----------
-  noteRefilled: 'Your chips ran out, so we refilled them.',
   noteBonusGranted: 'Daily bonus added.',
   noteBonusNotYet: 'Daily bonus is not ready yet.',
   noteServerDown: 'Table server is unreachable.',
@@ -301,8 +295,7 @@ export const en = {
 
   // ---------- Start ----------
   startStrap: 'Daifugō card game',
-  startClaim: ['Play all your cards first.'],
-  playMoney: 'Chips are play money and cannot be bought or cashed out.',
+  startClaim: ['Be the first to play all your cards.'],
   resumeText: 'You have a match running.',
   resumeBack: 'Back to table',
   resumeHide: 'Hide',
@@ -314,8 +307,8 @@ export const en = {
 
   // ---------- Mode options ----------
   rankedTitle: 'Ranked',
-  rankedStrap: 'Chips and rank points',
-  rankedSub: 'Three rounds for chips and rank.',
+  rankedStrap: 'Rank points',
+  rankedSub: 'Three rounds for rank points.',
   rankedTag: 'Rank',
   soloTitle: 'Solo',
   soloStrap: 'Three bots',
@@ -323,7 +316,7 @@ export const en = {
   soloTag: 'Practice',
   friendsTitle: 'Friends',
   friendsStrap: 'Private room',
-  friendsSub: 'Bots fill the empty seats.',
+  friendsSub: 'Private room with a code.',
   friendsTag: 'Room',
   levelEasySub: 'Bots play loosely, good for learning.',
   levelNormalSub: 'Bots hold strong cards back.',
@@ -331,13 +324,7 @@ export const en = {
   levelLabel: 'Bot level',
   roundsLabel: 'Rounds',
   roundsCount: (n: number) => plural(n, 'round', 'rounds'),
-  stakeLabel: 'Stake per match',
-  stakeName: (amount: string) => `${amount} chips`,
-  stakePot: (amount: string) => `Pot ${amount}`,
-  stakeWin: (amount: string) => `Win +${amount}`,
-  stakeTooHigh: 'Not enough chips',
   rated: 'Rated',
-  noStake: 'No stake',
   findGame: 'Find match',
   startGame: 'Start game',
   openRoom: 'Open room',
@@ -352,7 +339,6 @@ export const en = {
   rejectFull: 'This table is full.',
   rejectInProgress: 'A match is already running here.',
   rejectReplaced: 'You opened this table in another tab.',
-  rejectNoChips: 'Not enough chips for this stake.',
   rejectPlayHere: 'Play here',
   toHome: 'Home',
 
@@ -370,7 +356,6 @@ export const en = {
   seatSearching: 'Searching',
   seatOpen: 'Open',
   seatBotHint: 'A bot takes over',
-  roomChipsWarn: 'Chips could not be booked. Start again.',
   roomCopyPrompt: 'Copy this link',
   roomShuffling: 'Shuffling the cards',
   roomNoRating: 'Practice only.',
@@ -378,7 +363,6 @@ export const en = {
   roomCancel: 'Cancel',
   matchTitle: 'Matchmaking',
   matchStrap: 'Ranked match',
-  matchStake: (amount: string) => `Stake ${amount}`,
   matchPoints: (amount: string) => `${amount} points`,
   matchTimer: 'Search time',
   matchFull: 'Table full, starting now',
@@ -390,9 +374,8 @@ export const en = {
   friendsShare: 'Share the code',
   friendsCopied: 'Copied',
   friendsCopy: 'Copy link',
-  friendsStakeEach: 'chips each',
   friendsPerMatch: 'per match',
-  friendsPayout: 'The pot pays 55, 30, 15 and 0 percent by place.',
+  friendsUnrated: 'Rank points stay the same.',
   friendsHostStarts: 'Host starts the game',
 
   // ---------- Ranking ----------
@@ -502,7 +485,7 @@ export const en = {
         ['Joker', 'The highest single card, and wild in any set.'],
         ['3 of spades', 'Beats a single joker and ends the trick.'],
         ['8 stop', 'Eights end the trick at once.'],
-        ['Revolution', 'A quad reverses the order for the rest of the round, except that jokers stay on top. Another quad reverses it back.'],
+        ['Revolution', 'A quad reverses the order for the rest of the round, so 3 beats 2 while jokers stay on top. Another quad reverses it back.'],
       ],
     },
     wheel: {
@@ -527,7 +510,7 @@ export const en = {
       items: [
         'The Beggar gives the Tycoon their two best cards.',
         'The Poor gives the Rich their best card.',
-        'The Tycoon and the Rich give back as many cards of their choice.',
+        'The Tycoon gives back two cards of their choice, the Rich gives back one.',
       ],
     },
     bankrupt: {
@@ -537,7 +520,7 @@ export const en = {
     modes: {
       head: 'Modes',
       items: [
-        ['Ranked', 'Three rounds against other players for a stake and rank points.'],
+        ['Ranked', 'Three rounds against other players for rank points.'],
         ['Solo', 'One or three rounds against three bots. It does not count.'],
         ['Friends', 'A private room joined by code, where bots fill empty seats.'],
       ],
@@ -555,11 +538,11 @@ export const en = {
       items: [
         'A match has one or three rounds.',
         'Points add up over the rounds, and the last round breaks a tie.',
-        'Each player pays a stake of 100, 1,000 or 10,000 chips into the pot.',
-        'The pot pays 55, 30, 15 and 0 percent for places 1 to 4.',
-        'If you leave, a bot plays your seat and your stake stays in the pot.',
-        'Chips are play money, and an empty account is refilled for free.',
-        'A daily bonus adds chips.',
+        'If you leave, a bot plays your seat and the result counts.',
+        'No match costs or pays chips.',
+        'Goals and the season pay chips.',
+        'The daily bonus adds chips.',
+        'Chips buy items in the shop.',
       ],
     },
     rating: {
@@ -577,7 +560,7 @@ export const en = {
   // Leave dialog
   leaveTitle: 'Leave the game?',
   leaveBody1: 'A bot plays your seat, and you can rejoin from Home.',
-  leaveBody2: 'Your stake stays in the pot and the result counts.',
+  leaveBody2: 'The result still counts.',
   leaveBody3: '',
   leaveStay: 'Keep playing',
 } as const;

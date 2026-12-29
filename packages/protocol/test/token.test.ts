@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, signToken, verifyToken } from '../src/index';
+import { MATCH_STAT_MAX, MAX_SEATS, cleanName, emptyStats, signToken, verifyToken, type MatchCall, type MatchStats } from '../src/index';
 
 const SECRET = 'test-secret-with-enough-length';
 
@@ -19,6 +19,24 @@ describe('signed tokens', () => {
     expect(await verifyToken(`${token}.extra`, SECRET, 'session')).toBeNull();
     expect(await verifyToken(null, SECRET, 'session')).toBeNull();
     expect(await verifyToken(token, SECRET, 'session')).not.toBeNull();
+  });
+
+  it('still accepts the largest result a table can report', async () => {
+    // Four humans with session ids, the longest table id, every counter at its cap.
+    const ids = Array.from({ length: MAX_SEATS }, () => crypto.randomUUID());
+    const full = Object.fromEntries(Object.keys(emptyStats()).map((key) => [key, MATCH_STAT_MAX])) as unknown as MatchStats;
+    const call: MatchCall = {
+      kind: 'settle',
+      matchId: crypto.randomUUID(),
+      tableId: 'T'.repeat(32),
+      bots: [],
+      mode: 'friends',
+      standings: ids,
+      stats: Object.fromEntries(ids.map((id) => [id, full])),
+    };
+    const token = await signToken({ ...call, exp: 1_700_000_000 }, SECRET, 'match');
+    expect(token.length).toBeLessThan(1800);
+    expect(await verifyToken(token, SECRET, 'match', 0)).toMatchObject({ kind: 'settle', standings: ids });
   });
 
   it('honours the expiry', async () => {

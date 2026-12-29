@@ -49,6 +49,8 @@ export type Go = ReturnType<typeof useGo>['go'];
 interface FrameProps {
   /** Identifies the screen; the front layer replays its entrance when it changes. */
   screen: string;
+  /** Identifies the title plate when it should outlive a change of `screen` (same title, new content). */
+  headKey?: string;
   title: string;
   /** Small label under the title plate. */
   strap?: string;
@@ -77,7 +79,7 @@ interface FrameProps {
  * planes in the middle, plates and banners in front.
  */
 export function Frame(props: FrameProps) {
-  const { screen, title, strap, tags, soon, scene, variant = 'play', back, home, help = true, nav, out, hud, main, side, foot, bar = true } = props;
+  const { screen, headKey = screen, title, strap, tags, soon, scene, variant = 'play', back, home, help = true, nav, out, hud, main, side, foot, bar = true } = props;
   const root = useRef<HTMLElement>(null);
 
   // Parallax: the layers drift a little against each other with the pointer.
@@ -142,7 +144,7 @@ export function Frame(props: FrameProps) {
 
       <div className="f-hud">{hud}</div>
 
-      <header className="f-head" key={`h-${screen}`}>
+      <header className="f-head" key={`h-${headKey}`}>
         <h1 className={`f-title${title.length > 9 ? ' long' : ''}`}>{title}</h1>
         {(strap || soon || tags) && (
           <p className="f-strap">
@@ -262,7 +264,7 @@ export function Hud({ acc, bonus = true }: { acc: AccountState; bonus?: boolean 
         <span className={`f-me ghost${account === undefined ? ' loading' : ''}`} aria-hidden />
       )}
       {account !== null && (
-        <span className="f-pill" role="img" aria-label={account ? en.hudChips(chips(account.chips)) : en.hudChipsLoading}>
+        <span className={`f-pill${account ? '' : ' loading'}`} role="img" aria-label={account ? en.hudChips(chips(account.chips)) : en.hudChipsLoading}>
           <Icon name="chip" size={20} />
           <b>{account ? chips(account.chips) : ''}</b>
         </span>
@@ -388,7 +390,7 @@ export function Banner(props: {
   facts?: string[];
   tag?: string;
   art?: ArtSlot;
-  /** Leading figure instead of art, e.g. a stake amount. */
+  /** Leading figure instead of art. */
   figure?: ReactNode;
   /** Set for a choice among options (toggle button); leave undefined for a plain action. */
   checked?: boolean;

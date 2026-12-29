@@ -10,7 +10,6 @@ export type Account = DbAccount & { rating?: number; look?: Look };
 
 interface SessionResponse {
   account: Account;
-  refilled: boolean;
 }
 
 /**
@@ -42,7 +41,6 @@ export function useAccount() {
     void getJson<SessionResponse>('/api/session').then(({ data }) => {
       if (gone) return;
       setAccount(data?.account ?? null);
-      if (data?.refilled) setNote(en.noteRefilled);
     });
     return () => {
       gone = true;

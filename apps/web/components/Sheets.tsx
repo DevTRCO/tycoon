@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { WHEEL_RANK, wheelCount, type PlayerId, type Title } from '@tycoon/engine';
 import type { BotLevel, Mode } from '@tycoon/protocol';
 import { setLabel } from './hints';
-import { chips, en } from './strings';
+import { en } from './strings';
 import type { LogEntry } from './useStage';
 import type { TableState } from './useTable';
 
@@ -179,10 +179,6 @@ export function RoundInfo({ state, mode, titleLabel, onClose }: InfoProps) {
               <dd>{LEVEL_LABEL[state.level] ?? state.level}</dd>
             </div>
           )}
-          <div>
-            <dt>{en.infoStake}</dt>
-            <dd>{mode === 'solo' ? en.infoNoStake : en.infoChips(chips(state.stake))}</dd>
-          </div>
         </dl>
         <ul className="info-rules" aria-label={en.infoRules}>
           {switches.map(([label, on]) => (

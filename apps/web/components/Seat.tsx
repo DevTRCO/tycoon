@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { Art } from './Art';
 import type { ArtSlot } from './art-slots';
 import { en } from './strings';
@@ -31,7 +31,7 @@ const BOT_SLOTS: Record<string, ArtSlot> = { Mika: 'bot-mika', Juno: 'bot-juno',
  * An opponent's stage: a slanted segment of the top row with the portrait standing on its bottom edge,
  * and the status plate (who, title, cards left) laid over its upper corner. Cards fly out of the plate's fan.
  */
-export function Seat(props: Props) {
+function SeatView(props: Props) {
   const { id, pos, name, bot, title, score, cardCount, active, connected, passed, rank, bankrupt, emote } = props;
   const out = !!rank || bankrupt;
   const last = !out && cardCount === 1;
@@ -88,3 +88,25 @@ export function Seat(props: Props) {
     </div>
   );
 }
+
+/** Memoised by value: `rank` and `emote` are built anew on every render of the table. */
+export const Seat = memo(
+  SeatView,
+  (a, b) =>
+    a.id === b.id &&
+    a.pos === b.pos &&
+    a.name === b.name &&
+    a.bot === b.bot &&
+    a.title === b.title &&
+    a.score === b.score &&
+    a.cardCount === b.cardCount &&
+    a.active === b.active &&
+    a.connected === b.connected &&
+    a.passed === b.passed &&
+    a.bankrupt === b.bankrupt &&
+    a.portrait === b.portrait &&
+    a.rank?.place === b.rank?.place &&
+    a.rank?.label === b.rank?.label &&
+    a.emote?.key === b.emote?.key &&
+    a.emote?.text === b.emote?.text,
+);

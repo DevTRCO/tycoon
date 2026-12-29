@@ -89,7 +89,7 @@ describe.skipIf(!url)('Neon driver against local Postgres', () => {
         const players = table(n);
         const matchId = `burst-${n}`;
         const start = () =>
-          startMatch(db, { matchId, tableId: 't', ante: 100, players: players.map((id) => ({ id, bot: false })) });
+          startMatch(db, { matchId, tableId: 't', players: players.map((id) => ({ id, bot: false })) });
         const [first, second] = await Promise.all([start(), start()]);
         expect(first).toEqual({ ok: true });
         expect(second).toEqual({ ok: true });
@@ -99,7 +99,7 @@ describe.skipIf(!url)('Neon driver against local Postgres', () => {
         expect(s2).toEqual(s1);
       }),
     );
-    // 4-player pots are zero-sum among humans: total chips are conserved.
+    // Matches move no chips.
     const accounts = await Promise.all(ids.map((id) => getAccount(db, id)));
     expect(accounts.reduce((sum, a) => sum + a!.chips, 0)).toBe(ids.length * START_CHIPS);
     expect(accounts.reduce((sum, a) => sum + a!.matchesPlayed, 0)).toBe(30 * 4);
@@ -119,8 +119,8 @@ describe.skipIf(!url)('Neon driver against local Postgres', () => {
       Array.from({ length: 24 }, async (_, n) => {
         const players = ids.map((_, i) => ids[(i + n) % ids.length]!);
         const matchId = `meta-${n}`;
-        await startMatch(db, { matchId, tableId: 't', ante: 100, mode: n % 2 ? 'ranked' : 'friends', players: players.map((id) => ({ id, bot: false })) });
-        const settle = () => settleMatch(db, { matchId, standings: players, stats }, now);
+        const record = { tableId: 't', mode: n % 2 ? ('ranked' as const) : ('friends' as const), players: players.map((id) => ({ id, bot: false })) };
+        const settle = () => settleMatch(db, { matchId, standings: players, stats, ...record }, now);
         const who = players[0]!;
         const [s1, s2] = await Promise.all([
           settle(),

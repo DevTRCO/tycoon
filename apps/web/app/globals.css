@@ -12,7 +12,9 @@ body { background: var(--ink); -webkit-text-size-adjust: 100%; color: var(--pape
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 body:has(.table) { overscroll-behavior-y: contain; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-a { color: inherit; text-decoration: none; }
+a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+/* Taps act at once everywhere (links, cards, plates), not only on buttons: no wait for a possible double tap. Pinch zoom stays. */
+html { touch-action: manipulation; }
 
 /* ---------- Stage ---------- */
 .stage { position: relative; min-height: 100vh; min-height: 100dvh; overflow: clip; isolation: isolate; }
@@ -263,7 +265,9 @@ a { color: inherit; text-decoration: none; }
 .d-crown { fill: currentColor; }
 .d-face { fill: var(--ink); }
 .d-track { fill: none; stroke: #f3efe640; stroke-width: 5; }
-.d-ring { fill: none; stroke: currentColor; stroke-width: 5; transition: stroke-dashoffset .25s linear; }
+/* No transition on the ring: it is redrawn four times a second in steps too small to see. Easing between
+   them kept style and paint running on every frame of every turn. */
+.d-ring { fill: none; stroke: currentColor; stroke-width: 5; }
 .dial b { position: relative; margin-top: 7px; color: var(--paper); font-family: var(--display); font-style: italic; font-weight: 900; font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
 .dial.mine { color: var(--paper); }
 .dial.idle { opacity: .45; }
@@ -706,6 +710,11 @@ a { color: inherit; text-decoration: none; }
    segment itself and a small portrait sits in its corner. */
 @media (max-width: 560px), (max-height: 500px) and (orientation: landscape) {
   .cap { top: 0; left: 0; width: 100%; height: 100%; background: none; border: 0; box-shadow: none; }
+  /* Phones switch these states at once instead of fading them over 0.2 s. Every turn of every player used
+     to start a dozen small fades (segment colour and brightness, plate colours, the fan, the dimmed hand);
+     none of them can run off the main thread, so each cost a burst of repaints of the top row and the hand. */
+  .seg, .seg-in, .cap, .plate, .mini, .hand .card { transition: none; }
+  .play { transition: transform .3s cubic-bezier(.2, .9, .3, 1); }
   .seat:first-child .cap { left: 0; }
   .seat.last .cap, .seat.active .cap, .seat.done .cap { background: none; box-shadow: none; }
   .seat.active .cap { color: var(--paper); }
@@ -883,7 +892,7 @@ a { color: inherit; text-decoration: none; }
 .card .pips.n2 i, .card .pips.n3 i { width: 100%; font-size: 44px; }
 .card .pips.n9 i, .card .pips.n10 i { font-size: 27px; width: 26px; }
 /* Motif shapes live in shared <defs>, so these selectors must not depend on .card. */
-.ink { fill: none; stroke: var(--line, var(--ink)); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; filter: url(#wobble); }
+.ink { fill: none; stroke: var(--line, var(--ink)); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .ink.thin { stroke-width: 1.5; }
 .fv { fill: var(--red); }
 .fy { fill: var(--stone); }
@@ -1062,13 +1071,15 @@ input { font: inherit; font-size: 17px; padding: 10px 12px; background: var(--pa
 .f-strap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 16px 0 0 26px; padding: 5px 14px; background: var(--red); color: var(--paper); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .14em; font-size: 13px; line-height: 16px; transform: skewX(-8deg) rotate(-3deg); transform-origin: 0 100%; box-shadow: 4px 4px 0 var(--ink); max-width: calc(100% - 30px); }
 .f-strap b { background: var(--paper); color: var(--red); padding: 2px 8px; margin: -3px 0 -3px -8px; }
 .f-strap i { font-style: inherit; background: var(--ink); color: var(--paper); padding: 2px 9px; margin: -3px -8px -3px 0; white-space: nowrap; }
-@keyframes title-in { from { opacity: 0; translate: -46px 0; scale: 1.12; } }
+/* title-in and rise-in start at .01, not 0: text that is fully transparent in its first frame is never
+   counted as painted by Largest Contentful Paint, which then waits for whatever shows up last. */
+@keyframes title-in { from { opacity: .01; translate: -46px 0; scale: 1.12; } }
 
 .f-main { grid-area: main; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 14px; min-width: 0; animation: rise-in .3s .16s both; }
 .frame.v-doc .f-main { justify-content: flex-start; align-items: stretch; padding-top: 14px; }
 .f-side { grid-area: side; display: flex; flex-direction: column; justify-content: center; gap: 16px; min-width: 0; padding: 4px 6px 4px 0; }
 .f-foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px 22px; min-height: 60px; min-width: 0; animation: rise-in .26s .34s both; }
-@keyframes rise-in { from { opacity: 0; translate: 0 18px; } }
+@keyframes rise-in { from { opacity: .01; translate: 0 18px; } }
 /* Leaving a screen: the front layer snaps away, the planes stay. */
 .frame.out .f-head, .frame.out .f-main, .frame.out .f-side, .frame.out .f-foot { opacity: 0; translate: 36px 0; transition: opacity .12s, translate .14s cubic-bezier(.6, 0, .9, .3); }
 
@@ -1377,6 +1388,9 @@ a.f-tile { text-decoration: none; }
   .f-nav ul { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; max-width: 560px; }
   .f-nav a { min-width: 0; padding-left: 1px; padding-right: 1px; }
   .f-main:empty { min-height: 0; }
+  /* While goals, shop, deck or look load, the content keeps a screen of height: these pages always end up
+     longer than that, so the menu starts below the fold where it will be, not at the bottom edge to jump away. */
+  .f-meta[data-meta='loading'] { min-height: 100vh; min-height: 100dvh; }
   .f-rules, .f-goal-cols { grid-template-columns: minmax(0, 1fr); }
   @keyframes plane-up { from { translate: 0 60vh; } }
 }
@@ -1393,12 +1407,16 @@ a.f-tile { text-decoration: none; }
   .f-me-text > b { max-width: 9ch; font-size: 14px; }
   .f-pill { flex: none; min-width: 0; padding: 0 9px 0 7px; gap: 5px; }
   .f-pill b { font-size: 18px; }
+  /* Room for a five-digit balance while the account loads, so the plate next to it does not jump. */
+  .f-pill.loading { min-width: 104px; }
   .f-bonus { flex: none; width: 44px; padding: 0; justify-content: center; }
   .f-bonus-text { display: none; }
   .f-dot { right: -4px; top: -4px; }
   .f-hud .f-util { width: 42px; }
   .f-strap { font-size: 11px; letter-spacing: .1em; margin-left: 14px; }
   .f-banner { min-height: 86px; grid-template-columns: 96px minmax(0, 1fr); box-shadow: 6px 6px 0 var(--ink); }
+  /* The loading stack is as tall as the three banners that replace it; taller, it pushed the menu off the screen for a moment. */
+  .f-stack.skeleton > li { height: 86px; }
   .f-banner.fig { min-height: 68px; grid-template-columns: 68px minmax(0, 1fr); }
   .f-b-text { padding: 8px 12px 9px 12px; }
   .f-b-name { font-size: 25px; }

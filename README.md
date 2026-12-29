@@ -51,7 +51,7 @@ npm test
 npm run typecheck
 ```
 
-End-to-End-Tests gegen einen laufenden Tisch-Server (ohne `WEB_ORIGIN`, also ohne Chips):
+End-to-End-Tests gegen einen laufenden Tisch-Server (ohne `WEB_ORIGIN`, also ohne Buchung der Ergebnisse):
 
 ```bash
 E2E_SERVER=ws://localhost:8787 npx vitest run apps/table-server

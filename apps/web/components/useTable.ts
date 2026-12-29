@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerId } from '@tycoon/engine';
-import type { BotLevel, ClientMessage, Emote, Mode, RejectReason, Rounds, ServerMessage, Stake, Visibility } from '@tycoon/protocol';
+import type { BotLevel, ClientMessage, Emote, Mode, RejectReason, Rounds, ServerMessage, Visibility } from '@tycoon/protocol';
 import { EMOTES } from '@tycoon/protocol';
 import { WS_SERVER } from '../lib/config';
 
@@ -51,7 +51,6 @@ export function forgetActiveTable(id?: string): void {
 /** What a table is created with when this player is the first one there. */
 export interface CreateParams {
   visibility: Visibility;
-  stake: Stake;
   mode?: Mode;
   rounds?: Rounds;
   level?: BotLevel;
@@ -71,7 +70,7 @@ export function useTable(tableId: string, create: CreateParams) {
   const [attempt, setAttempt] = useState(0);
   const socket = useRef<WebSocket | null>(null);
   const left = useRef(false);
-  const { visibility, stake, mode, rounds, level } = create;
+  const { visibility, mode, rounds, level } = create;
 
   useEffect(() => {
     let disposed = false;
@@ -103,7 +102,7 @@ export function useTable(tableId: string, create: CreateParams) {
       if (disposed) return;
 
       const extra = `${mode ? `&mode=${mode}` : ''}${rounds ? `&rounds=${rounds}` : ''}${level ? `&level=${level}` : ''}`;
-      const url = `${WS_SERVER}/table/${encodeURIComponent(tableId)}?ticket=${ticket}&v=${visibility}&stake=${stake}${extra}`;
+      const url = `${WS_SERVER}/table/${encodeURIComponent(tableId)}?ticket=${ticket}&v=${visibility}${extra}`;
       const ws = new WebSocket(url);
       socket.current = ws;
       ws.onopen = () => setConnection('open');
@@ -150,7 +149,7 @@ export function useTable(tableId: string, create: CreateParams) {
       clearTimeout(retry);
       socket.current?.close();
     };
-  }, [tableId, visibility, stake, mode, rounds, level, attempt]);
+  }, [tableId, visibility, mode, rounds, level, attempt]);
 
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));

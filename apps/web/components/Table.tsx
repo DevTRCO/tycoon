@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { JOKER_RANK, analyzeSet, beats, isWheel, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
-import { tierFor, type BotLevel, type Emote, type Mode, type Rounds, type Stake, type Visibility } from '@tycoon/protocol';
+import { tierFor, type BotLevel, type Emote, type Mode, type Rounds, type Visibility } from '@tycoon/protocol';
 import { HTTP_SERVER } from '../lib/config';
 import { ratingOf, useAccount } from './account';
 import { CardMotifs, CardView } from './CardView';
@@ -42,19 +42,23 @@ const ERROR_TEXT: Record<string, string> = {
   nothingToGive: en.errNothingToGive,
   badMessage: en.errBadMessage,
   notHost: en.errNotHost,
-  chipsUnavailable: en.errChipsUnavailable,
   wheelNotTradable: en.wheelLocked,
 };
 
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
+/**
+ * Re-renders the calling component four times a second while `active`. Only the small parts that show a
+ * clock use it: a running turn timer must not re-render the whole table (hand, pile, seats) with it.
+ */
+function useTick(active: boolean): void {
+  const [, setTick] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
+    const timer = setInterval(() => setTick((n) => n + 1), 250);
     return () => clearInterval(timer);
   }, [active]);
-  return now;
 }
+
+const secondsUntil = (deadline: number) => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -75,8 +79,11 @@ const EMOTE_SHOW_MS = 2500;
 /** A turn lasts this long; the dial is full at this much time left. */
 const TURN_MS = 30_000;
 
-/** Round stopwatch: the ring drains with the time left, the seconds stand inside. */
-function Dial({ seconds, fraction, mine }: { seconds: number | null; fraction: number; mine: boolean }) {
+/** Round stopwatch: the ring drains with the time left, the seconds stand inside. `deadline` null: the clock is off. */
+const Dial = memo(function Dial({ deadline, mine }: { deadline: number | null; mine: boolean }) {
+  useTick(deadline !== null);
+  const seconds = deadline === null ? null : secondsUntil(deadline);
+  const fraction = deadline === null ? 0 : (deadline - Date.now()) / TURN_MS;
   const low = seconds !== null && seconds <= 10;
   return (
     <div
@@ -102,13 +109,19 @@ function Dial({ seconds, fraction, mine }: { seconds: number | null; fraction: n
       <b>{seconds ?? ''}</b>
     </div>
   );
+});
+
+/** Seconds left until `deadline`, in brackets after a button label. */
+function Countdown({ deadline }: { deadline: number | null }) {
+  useTick(deadline !== null);
+  return deadline === null ? null : <> ({secondsUntil(deadline)})</>;
 }
 
 const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3: ['left', 'mid', 'right'] };
 
-export function Table(props: { tableId: string; visibility: Visibility; stake: Stake; mode?: Mode; rounds?: Rounds; level?: BotLevel }) {
-  const { tableId, visibility, stake, mode, rounds, level } = props;
-  const create = useMemo(() => ({ visibility, stake, mode, rounds, level }), [visibility, stake, mode, rounds, level]);
+export function Table(props: { tableId: string; visibility: Visibility; mode?: Mode; rounds?: Rounds; level?: BotLevel }) {
+  const { tableId, visibility, mode, rounds, level } = props;
+  const create = useMemo(() => ({ visibility, mode, rounds, level }), [visibility, mode, rounds, level]);
   const { state, lobby, connection, needsName, rejected, error, emote, send, rejoin, leave } = useTable(tableId, create);
   const router = useRouter();
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -121,19 +134,19 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const [passNudge, setPassNudge] = useState(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  /** Straight to another public table at this stake. */
+  /** Straight to another public table. */
   const nextQuick = useMemo(
     () => async () => {
       try {
-        const response = await fetch(`${HTTP_SERVER}/quick?stake=${stake}`);
+        const response = await fetch(`${HTTP_SERVER}/quick`);
         const { tableId: next } = (await response.json()) as { tableId: string };
         if (next === tableId) return router.replace('/');
-        router.replace(`/tisch/${next}?mode=ranked&stake=${stake}`);
+        router.replace(`/tisch/${next}?mode=ranked`);
       } catch {
         router.replace('/');
       }
     },
-    [router, stake, tableId],
+    [router, tableId],
   );
 
   // Quick play can point at a table that filled up a moment ago: look for the next one instead of a dead end.
@@ -147,7 +160,6 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const [selected, setSelected] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMutedState] = useState(false);
-  const now = useNow(!!(state?.deadline ?? lobby?.deadline));
   /** Latest keyboard actions; the listener itself is installed once. */
   const keys = useRef<{ enter?: () => void; pass?: () => void; clear?: () => void; tip?: () => void; close?: () => boolean }>({});
 
@@ -203,6 +215,22 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
 
   // Drop selected cards that left the hand.
   const hand = state?.view.hand;
+  const handNow = useRef(hand);
+  handNow.current = hand;
+  /** One function for every card of the hand, so a card only renders again when it changed itself. */
+  const pick = useCallback(
+    (id: string) =>
+      setSelected((prev) => {
+        if (prev.includes(id)) return prev.filter((x) => x !== id);
+        // The Wheel is played alone: picking it drops the rest, picking anything else drops it.
+        const wheelIds = (handNow.current ?? []).filter(isWheel).map((c) => c.id);
+        if (wheelIds.includes(id)) return [id];
+        return [...prev.filter((x) => !wheelIds.includes(x)), id];
+      }),
+    [],
+  );
+  const seenView = shown?.view;
+  const unseen = useMemo(() => (seenView ? unseenByRank(seenView) : null), [seenView]);
   useEffect(() => {
     if (!hand) return;
     setSelected((prev) => prev.filter((id) => hand.some((c) => c.id === id)));
@@ -321,7 +349,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   if (!state) keys.current = { close: closeTop };
   if (needsName) return <NameGate onDone={rejoin} />;
   if (rejected) return <Rejected reason={rejected} onRetry={rejoin} />;
-  if (lobby) return <Room lobby={lobby} now={now} send={send} chipsError={error?.code === 'chipsUnavailable'} />;
+  if (lobby) return <Room lobby={lobby} send={send} />;
   // The cutscene keeps its place next to the screen, so it survives the change from "connecting" to the table.
   const withCut = (screen: ReactNode) => (
     <>
@@ -365,17 +393,9 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const mateRank = !give && chosenRanks.size === 1 ? [...chosenRanks][0]! : null;
 
   const wheelIds = view.hand.filter(isWheel).map((c) => c.id);
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      // The Wheel is played alone: picking it drops the rest, picking anything else drops it.
-      if (wheelIds.includes(id)) return [id];
-      return [...prev.filter((x) => !wheelIds.includes(x)), id];
-    });
 
-  const secondsLeft = deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
   // The dial runs for whoever the table is waiting for; it is yours when you are the one.
-  const clockOn = secondsLeft !== null && (view.phase === 'play' || view.phase === 'exchange');
+  const clockOn = !!deadline && (view.phase === 'play' || view.phase === 'exchange');
   const clockMine = myTurn || !!give;
 
   // Tipp: lift a good legal play; pressing again walks through the alternatives.
@@ -412,7 +432,6 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   // phones in portrait wrap the hand into two rows of `--half` cards.
   const count = seen.hand.length;
   const half = count > 7 ? Math.ceil(count / 2) : count;
-  const unseen = unseenByRank(seen);
   const sayOf = (id: PlayerId) => (said[id] ? { key: said[id]!.key, text: EMOTE_LABEL[said[id]!.emote] } : null);
   const mySay = sayOf(you);
 
@@ -469,7 +488,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         </button>
         {unseen && <Tracker counts={unseen} revolution={stage.revolution} />}
         <div className="chips">
-          <span className="chip stake-chip">{tableMode === 'solo' ? en.solo : en.stake(chips(state.stake))}</span>
+          <span className="chip stake-chip">{tableMode === 'solo' ? en.solo : tableMode === 'ranked' ? en.rankedTitle : en.friendsTitle}</span>
           {stage.revolution && <span className="chip hot">{en.revolution}</span>}
           {connection !== 'open' && <span className="chip hot">{en.connectionLost}</span>}
           <button type="button" className="chip leave" onClick={() => setConfirmLeave(true)}>
@@ -580,7 +599,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
                   {en.pass}
                 </button>
               )}
-              <Dial seconds={clockOn ? secondsLeft : null} fraction={clockOn ? (deadline! - now) / TURN_MS : 0} mine={clockMine} />
+              <Dial deadline={clockOn ? deadline! : null} mine={clockMine} />
               <button className="btn ghost tip" disabled={!canTip} onClick={(event) => (unfocus(event), tip())} aria-keyshortcuts="T" title={en.keyHint}>
                 {en.hint}
               </button>
@@ -652,7 +671,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
                   dim={!!playable && !playable.has(c.id)}
                   mate={mateRank !== null && c.rank === mateRank}
                   locked={!!give && isWheel(c)}
-                  onClick={me.place || me.bankrupt || (give && isWheel(c)) ? undefined : () => toggle(c.id)}
+                  onPick={me.place || me.bankrupt || (give && isWheel(c)) ? undefined : pick}
                 />
               </div>
             ))}
@@ -668,7 +687,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           state={shown}
           nameOf={nameOf}
           titles={roundTitles!}
-          secondsLeft={secondsLeft}
+          deadline={deadline ?? null}
           isHost={state.hostId === you}
           onNext={() => send({ type: 'next' })}
           onRematch={() => send({ type: 'rematch' })}
@@ -725,14 +744,14 @@ function Results(props: {
   state: TableState;
   nameOf: (id: PlayerId) => string;
   titles: Record<PlayerId, Title>;
-  secondsLeft: number | null;
+  deadline: number | null;
   isHost: boolean;
   onNext: () => void;
   onRematch: () => void;
   onQuick?: () => void;
   mode: Mode;
 }) {
-  const { state, nameOf, titles, secondsLeft, isHost, onNext, onRematch, onQuick, mode } = props;
+  const { state, nameOf, titles, deadline, isHost, onNext, onRematch, onQuick, mode } = props;
   const { view, standings } = state;
   const matchOver = view.phase === 'matchEnd' && !!standings;
   const order = matchOver ? standings! : view.placement!;
@@ -754,12 +773,6 @@ function Results(props: {
               {id === view.you && <span className="tag me-tag">{en.you}</span>}
               {!matchOver && <span className="tag">{TITLE_LABEL[titles[id]!]}</span>}
               <span className="points">{en.points(score(id))}</span>
-              {matchOver && !solo && state.net && id in state.net && (
-                <span className={`net${state.net[id]! < 0 ? ' minus' : ''}`}>
-                  {state.net[id]! > 0 ? '+' : ''}
-                  {chips(state.net[id]!)}
-                </span>
-              )}
             </li>
           ))}
         </ol>
@@ -810,7 +823,7 @@ function Results(props: {
           <div className="actions">
             <button className="btn primary" onClick={onNext} autoFocus>
               {en.nextRound}
-              {secondsLeft !== null ? ` (${secondsLeft})` : ''}
+              <Countdown deadline={deadline} />
             </button>
           </div>
         )}

@@ -1,7 +1,7 @@
 /**
  * End-to-end checks against a running table server.
  * Run with: E2E_SERVER=ws://localhost:8787 E2E_SECRET=<TICKET_SECRET> npx vitest run apps/table-server
- * The server must run without WEB_ORIGIN (points only) for these tests.
+ * The server must run without WEB_ORIGIN (nothing is recorded) for these tests.
  */
 import { describe, expect, it } from 'vitest';
 import { signToken, type ClientMessage, type ServerMessage } from '@tycoon/protocol';
@@ -12,8 +12,9 @@ const SECRET = process.env.E2E_SECRET ?? 'local-dev-secret-do-not-use-online';
 type Lobby = Extract<ServerMessage, { type: 'lobby' }>;
 type State = Extract<ServerMessage, { type: 'state' }>;
 
-async function ticket(pid: string, table: string, secret = SECRET, ttl = 60) {
-  return signToken({ pid, name: pid, table, chips: 10_000, exp: Math.floor(Date.now() / 1000) + ttl }, secret, 'ticket');
+/** Tickets carry no chips any more; `chips` stands for a ticket an older web app issued. */
+async function ticket(pid: string, table: string, secret = SECRET, ttl = 60, chips?: number) {
+  return signToken({ pid, name: pid, table, chips, exp: Math.floor(Date.now() / 1000) + ttl }, secret, 'ticket');
 }
 
 class Client {
@@ -111,12 +112,15 @@ describe.skipIf(!SERVER)('table server', () => {
 
   it('seats several humans in a private room, only the host can start, bots fill up', async () => {
     const id = table();
+    // A stake in the address (an older client) and chips in the ticket (an older web app) are ignored,
+    // whatever they say: nobody is turned away for chips.
     const alice = await Client.join('alice-0001', id, '&stake=1000');
     await alice.until((c) => c.lobby());
-    const bob = await Client.join('bob-00001', id, '&stake=100&v=public');
+    const bob = await Client.join('bob-00001', id, '&stake=10000&v=public', await ticket('bob-00001', id, SECRET, 60, 0));
     const lobby = await bob.until((c) => c.lobby());
     // Creation settings win; a later joiner cannot change them.
-    expect(lobby).toMatchObject({ visibility: 'private', stake: 1000, hostId: 'alice-0001' });
+    expect(lobby).toMatchObject({ visibility: 'private', hostId: 'alice-0001' });
+    expect('stake' in lobby).toBe(false);
     expect(lobby.seats.map((s) => s.id)).toEqual(['alice-0001', 'bob-00001']);
 
     bob.send({ type: 'start' });
@@ -183,20 +187,27 @@ describe.skipIf(!SERVER)('table server', () => {
     bob.ws.close();
   }, 260_000);
 
-  it('matches quick-play players at the same stake and starts when four are seated', async () => {
+  it('matches quick-play players at one table and starts when four are seated', async () => {
     const http = SERVER!.replace(/^ws/, 'http');
-    const quick = async () => ((await (await fetch(`${http}/quick?stake=10000`)).json()) as { tableId: string }).tableId;
+    // There is one pool: a stake an older client still asks for changes nothing.
+    let asked = 0;
+    const quick = async () => {
+      const answer = (await (await fetch(`${http}/quick${['', '?stake=100', '?stake=10000'][asked++ % 3]}`)).json()) as { tableId: string };
+      expect(Object.keys(answer)).toEqual(['tableId']);
+      return answer.tableId;
+    };
     const id = await quick();
     const players: Client[] = [];
     for (let i = 0; i < 4; i++) {
       const tableId = i === 0 ? id : await quick();
       expect(tableId).toBe(id);
-      const c = await Client.join(`quick-000${i}`, tableId, '&v=public&stake=10000');
+      const c = await Client.join(`quick-000${i}`, tableId, i % 2 ? '&mode=ranked' : '&v=public&stake=10000');
       await c.until((x) => x.lobby() ?? x.state());
       players.push(c);
     }
     const state = await players[0]!.until((c) => c.state());
     expect(state.seats.every((s) => !s.bot)).toBe(true);
+    expect('stake' in state || 'net' in state).toBe(false);
     // A full or running table is no longer offered.
     expect(await quick()).not.toBe(id);
     players.forEach((c) => c.ws.close());
@@ -208,7 +219,7 @@ describe.skipIf(!SERVER)('table server', () => {
     const solo = await Client.join('solo-0001', id, '&mode=solo&rounds=1&level=hard&stake=10000&v=public');
     const first = await solo.until((c) => c.state());
     expect(solo.messages.some((m) => m.type === 'lobby')).toBe(false);
-    expect(first).toMatchObject({ mode: 'solo', rounds: 1, level: 'hard', visibility: 'private', stake: 100, hostId: 'solo-0001' });
+    expect(first).toMatchObject({ mode: 'solo', rounds: 1, level: 'hard', visibility: 'private', hostId: 'solo-0001' });
     expect(first.view.rules.rounds).toBe(1);
     expect(first.seats.filter((s) => s.bot)).toHaveLength(3);
     expect(first.view.deckCounts[16]).toBe(2);
@@ -235,7 +246,7 @@ describe.skipIf(!SERVER)('table server', () => {
     expect(end.view.round).toBe(1);
     expect(end.view.players.reduce((sum, p) => sum + p.score, 0)).toBe(6);
     expect(end.standings).toHaveLength(4);
-    expect(end.net).toBeNull();
+    expect('net' in end).toBe(false);
     expect(end.rating ?? null).toBeNull();
     // The card tracker saw nearly the whole deck go by.
     expect(Object.values(end.view.seen).reduce((x, y) => x + y, 0)).toBeGreaterThan(30);
@@ -257,7 +268,7 @@ describe.skipIf(!SERVER)('table server', () => {
   it('maps the old v= parameter to modes and lets the host of a friends room pick the rounds', async () => {
     const legacy = await Client.join('legacy-001', table(), '&v=public&stake=1000');
     const ranked = await legacy.until((c) => c.lobby());
-    expect(ranked).toMatchObject({ mode: 'ranked', visibility: 'public', stake: 1000, rounds: 3, level: 'normal' });
+    expect(ranked).toMatchObject({ mode: 'ranked', visibility: 'public', rounds: 3, level: 'normal' });
     expect(ranked.deadline).not.toBeNull(); // quick play starts on its own
     legacy.ws.close();
 
@@ -272,7 +283,7 @@ describe.skipIf(!SERVER)('table server', () => {
 
     const id = table();
     const host = await Client.join('legacy-004', id, '&mode=friends&rounds=1&level=hard&stake=1000');
-    expect(await host.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, level: 'normal', stake: 1000 });
+    expect(await host.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, level: 'normal' });
     const guest = await Client.join('legacy-005', id, '&mode=solo&rounds=3');
     expect(await guest.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, hostId: 'legacy-004' });
     host.send({ type: 'start' });
@@ -321,7 +332,7 @@ describe.skipIf(!SERVER)('table server', () => {
   it('shows each human\'s equipped look to the table, checked against the catalogue', async () => {
     const id = table();
     const withLook = (pid: string, look: unknown) =>
-      signToken({ pid, name: pid, table: id, chips: 10_000, look, exp: Math.floor(Date.now() / 1000) + 60 }, SECRET, 'ticket');
+      signToken({ pid, name: pid, table: id, look, exp: Math.floor(Date.now() / 1000) + 60 }, SECRET, 'ticket');
     const dana = await Client.join('dana-0001', id, '', await withLook('dana-0001', { avatar: 'avatar-3', cardBack: 'deck-back-2', table: 'table-3' }));
     await dana.until((c) => c.lobby());
     // Unknown ids and ids of the wrong kind fall back to the defaults; extra keys are dropped.

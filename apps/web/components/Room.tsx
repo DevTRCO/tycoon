@@ -13,7 +13,6 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   full: en.rejectFull,
   inProgress: en.rejectInProgress,
   replaced: en.rejectReplaced,
-  noChips: en.rejectNoChips,
 };
 
 const LEVEL_NAME = { easy: en.levelEasy, normal: en.levelNormal, hard: en.levelHard } as const;
@@ -93,7 +92,6 @@ export function NameGate({ onDone }: { onDone: () => void }) {
           <button className="f-go" type="submit" disabled={busy}>
             {en.gateGo}
           </button>
-          <p className="f-fine">{en.playMoney}</p>
         </form>
       }
     />
@@ -131,8 +129,8 @@ const clock = (ms: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-export function Room(props: { lobby: LobbyState; now: number; send: (m: ClientMessage) => void; chipsError: boolean }) {
-  const { lobby, send, chipsError } = props;
+export function Room(props: { lobby: LobbyState; send: (m: ClientMessage) => void }) {
+  const { lobby, send } = props;
   // Servers that predate the modes send none: public tables are matchmaking, private ones friends rooms.
   const mode: Mode = lobby.mode ?? (lobby.visibility === 'public' ? 'ranked' : 'friends');
   const { out, go } = useGo(`room-${mode}`);
@@ -149,7 +147,6 @@ export function Room(props: { lobby: LobbyState; now: number; send: (m: ClientMe
   const free = Math.max(0, MAX_SEATS - lobby.seats.length);
   const secondsLeft = lobby.deadline ? Math.max(0, Math.ceil((lobby.deadline - now) / 1000)) : null;
   const start = () => send({ type: 'start' });
-  const warn = chipsError && <p className="f-warn">{en.roomChipsWarn}</p>;
 
   async function copyLink() {
     const link = `${location.origin}/tisch/${lobby.tableId}`;
@@ -175,12 +172,7 @@ export function Room(props: { lobby: LobbyState; now: number; send: (m: ClientMe
         out={out}
         bar={false}
         hud={<SoundToggle />}
-        main={
-          <>
-            {warn}
-            <Seats lobby={lobby} searching={false} />
-          </>
-        }
+        main={<Seats lobby={lobby} searching={false} />}
         side={
           <div className="f-match">
             <p className="f-match-state">{en.roomShuffling}</p>
@@ -211,19 +203,13 @@ export function Room(props: { lobby: LobbyState; now: number; send: (m: ClientMe
         screen="room-ranked"
         title={en.matchTitle}
         strap={en.matchStrap}
-        tags={[en.matchStake(chips(lobby.stake))]}
         scene="hero-ranked"
         home
         nav={go}
         out={out}
         bar={false}
         hud={<SoundToggle />}
-        main={
-          <>
-            {warn}
-            <Seats lobby={lobby} searching />
-          </>
-        }
+        main={<Seats lobby={lobby} searching />}
         side={
           <div className="f-match">
             <RankBadge rating={rating} className="big" />
@@ -277,23 +263,15 @@ export function Room(props: { lobby: LobbyState; now: number; send: (m: ClientMe
               {copied ? en.friendsCopied : en.friendsCopy}
             </button>
           </div>
-          {warn}
           <Seats lobby={lobby} searching={false} />
         </>
       }
       side={
         <div className="f-terms">
           <p className="f-fixed">
-            <b>{chips(lobby.stake)}</b> {en.friendsStakeEach}
-          </p>
-          <p className="f-fixed">
             <b>{en.roundsCount(rounds)}</b> {en.friendsPerMatch}
           </p>
-          <p className="f-fine on-red">
-            {en.friendsPayout}
-            <br />
-            {en.playMoney}
-          </p>
+          <p className="f-fine on-red">{en.friendsUnrated}</p>
         </div>
       }
       foot={

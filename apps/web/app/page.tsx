@@ -1,13 +1,14 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { MODES, NAME_MAX_LENGTH, STAKES, TABLE_ID_PATTERN, type BotLevel, type Mode, type Rounds, type Stake } from '@tycoon/protocol';
-import { useAccount, type Account } from '../components/account';
+import { Suspense, useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { MODES, NAME_MAX_LENGTH, TABLE_ID_PATTERN, tierFor, type BotLevel, type Mode, type Rounds } from '@tycoon/protocol';
+import { ratingOf, useAccount } from '../components/account';
 import type { ArtSlot } from '../components/art-slots';
 import { Banner, Frame, Hud, Stack, Toggle, useGo } from '../components/Frame';
+import { RankBadge, Stars } from '../components/parts';
 import { activeTable, forgetActiveTable } from '../components/useTable';
-import { chips, en } from '../components/strings';
+import { chips, en, tierName } from '../components/strings';
 import { HTTP_SERVER } from '../lib/config';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -53,37 +54,30 @@ const ROUND_CHOICES: { value: Rounds; label: string }[] = [
   { value: 3, label: en.roundsCount(3) },
 ];
 
-function StakeStack({ account, stake, onChange }: { account: Account; stake: Stake; onChange: (stake: Stake) => void }) {
-  return (
-    <Stack label={en.stakeLabel}>
-      {STAKES.map((value) => (
-        <Banner
-          key={value}
-          name={en.stakeName(chips(value))}
-          sub={account.chips < value ? en.stakeTooHigh : undefined}
-          facts={account.chips < value ? undefined : [en.stakePot(chips(value * 4)), en.stakeWin(chips(Math.floor(value * 4 * 0.55) - value))]}
-          figure={<i className={`f-coins n${STAKES.indexOf(value) + 1}`} />}
-          checked={stake === value}
-          disabled={account.chips < value}
-          onClick={() => onChange(value)}
-        />
-      ))}
-    </Stack>
-  );
+/**
+ * Reads `?modus=` and hands it up. It renders nothing and is the only part inside the Suspense boundary:
+ * reading the query keeps a component out of the prerendered HTML, and this way that is just this reader,
+ * while the screen itself (title, scene, navigation, loading state) is in the HTML of the first response.
+ */
+function ModeParam({ onChange }: { onChange: (wanted: string | null) => void }) {
+  const wanted = useSearchParams().get('modus');
+  useLayoutEffect(() => onChange(wanted), [wanted, onChange]);
+  return null;
 }
 
 function Start() {
   const router = useRouter();
-  const query = useSearchParams();
-  const wanted = query.get('modus');
+  /** undefined until the query has been read on the client. */
+  const [wanted, setWanted] = useState<string | null | undefined>(undefined);
   const acc = useAccount();
-  const { account, note, setNote } = acc;
+  const { note, setNote } = acc;
+  // Until the query is known the screen stays in its loading state, whatever the account says.
+  const account = wanted === undefined ? undefined : acc.account;
   const mode = account && (MODES as readonly string[]).includes(wanted ?? '') ? (wanted as Mode) : null;
   const screen = account === undefined ? 'loading' : account === null ? 'name' : (mode ?? 'start');
   const { out, go } = useGo(screen);
 
   const [name, setName] = useState('');
-  const [stake, setStake] = useState<Stake>(STAKES[0]);
   const [rounds, setRounds] = useState<Rounds>(3);
   const [level, setLevel] = useState<BotLevel>('normal');
   const [code, setCode] = useState('');
@@ -91,14 +85,6 @@ function Start() {
   const [resume, setResume] = useState<string | null>(null);
   useEffect(() => setResume(activeTable()), []);
   useEffect(() => setBusy(false), [screen]);
-
-  // A stake you cannot afford falls back to the highest one you can.
-  const chipsNow = account?.chips;
-  useEffect(() => {
-    if (chipsNow === undefined || chipsNow >= stake) return;
-    const best = [...STAKES].reverse().find((value) => value <= chipsNow);
-    if (best && best !== stake) setStake(best);
-  }, [chipsNow, stake]);
 
   async function submitName(event: FormEvent) {
     event.preventDefault();
@@ -108,9 +94,9 @@ function Start() {
   async function searchRanked() {
     setBusy(true);
     try {
-      const response = await fetch(`${HTTP_SERVER}/quick?stake=${stake}`);
+      const response = await fetch(`${HTTP_SERVER}/quick`);
       const { tableId } = (await response.json()) as { tableId: string };
-      go(`/tisch/${tableId}?mode=ranked&stake=${stake}`);
+      go(`/tisch/${tableId}?mode=ranked`);
     } catch {
       setBusy(false);
       setNote(en.noteServerDown);
@@ -125,7 +111,6 @@ function Start() {
   }
 
   const info = mode ? MODE_INFO[mode] : null;
-  const affordable = !!account && account.chips >= stake;
 
   const main = (
     <>
@@ -186,7 +171,6 @@ function Start() {
         <button className="f-go" type="submit" disabled={acc.busy}>
           {en.nameGo}
         </button>
-        <p className="f-fine">{en.playMoney}</p>
       </form>
     );
   } else if (!mode) {
@@ -197,19 +181,25 @@ function Start() {
         ))}
       </Stack>
     );
-    foot = <p className="f-fine">{en.playMoney}</p>;
+    foot = null;
   } else if (mode === 'ranked') {
     side = (
       <>
+        {/* What a ranked match is played for: the rank the player holds right now. */}
+        <div className="f-match">
+          <RankBadge rating={ratingOf(account)} className="big" />
+          <p className="f-match-tier">{tierName(tierFor(ratingOf(account)))}</p>
+          <Stars rating={ratingOf(account)} className="big" />
+          <p className="f-match-points">{en.matchPoints(chips(ratingOf(account)))}</p>
+        </div>
         <p className="f-fixed">
           <b>{en.roundsCount(3)}</b> {en.rated}
         </p>
-        <StakeStack account={account} stake={stake} onChange={setStake} />
       </>
     );
     foot = (
       <>
-        <button type="button" className="f-go" onClick={searchRanked} disabled={busy || !affordable}>
+        <button type="button" className="f-go" onClick={searchRanked} disabled={busy}>
           {en.findGame}
         </button>
         <button type="button" className="f-alt" onClick={() => go('/')}>
@@ -233,7 +223,6 @@ function Start() {
         <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=solo&rounds=${rounds}&level=${level}`)}>
           {en.startGame}
         </button>
-        <span className="f-free">{en.noStake}</span>
         <button type="button" className="f-alt" onClick={() => go('/')}>
           {en.back}
         </button>
@@ -241,14 +230,11 @@ function Start() {
     );
   } else {
     side = (
-      <>
-        <Toggle label={en.roundsLabel} value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
-        <StakeStack account={account} stake={stake} onChange={setStake} />
-      </>
+      <Toggle label={en.roundsLabel} value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
     );
     foot = (
       <>
-        <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=friends&stake=${stake}&rounds=${rounds}`)} disabled={!affordable}>
+        <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=friends&rounds=${rounds}`)}>
           {en.openRoom}
         </button>
         <form className="f-join" onSubmit={joinRoom}>
@@ -265,27 +251,28 @@ function Start() {
   }
 
   return (
-    <Frame
-      screen={screen}
-      title={info?.title ?? en.appName}
-      strap={info?.strap ?? en.startStrap}
-      tags={mode === 'solo' ? [en.noStake] : undefined}
-      scene={info?.scene ?? 'hero-start'}
-      back={mode ? '/' : undefined}
-      nav={go}
-      out={out}
-      hud={<Hud acc={acc} />}
-      main={main}
-      side={side}
-      foot={foot}
-    />
+    <>
+      <Suspense fallback={null}>
+        <ModeParam onChange={setWanted} />
+      </Suspense>
+      <Frame
+        screen={screen}
+        headKey={mode ?? 'home'}
+        title={info?.title ?? en.appName}
+        strap={info?.strap ?? en.startStrap}
+        scene={info?.scene ?? 'hero-start'}
+        back={mode ? '/' : undefined}
+        nav={go}
+        out={out}
+        hud={<Hud acc={acc} />}
+        main={main}
+        side={side}
+        foot={foot}
+      />
+    </>
   );
 }
 
 export default function Home() {
-  return (
-    <Suspense fallback={<main className="frame v-play" />}>
-      <Start />
-    </Suspense>
-  );
+  return <Start />;
 }

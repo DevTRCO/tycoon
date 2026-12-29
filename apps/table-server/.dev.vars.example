@@ -1,5 +1,5 @@
 # Local development only. In production set these with `wrangler secret put`.
 # Must be the same value as TICKET_SECRET of the web app.
 TICKET_SECRET=local-dev-secret-do-not-use-online
-# Where the web app runs; the table server reports match start and results there.
+# Where the web app runs; the table server reports match results there.
 WEB_ORIGIN=http://localhost:3000

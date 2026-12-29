@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ensureUser, getLook, refillIfBroke, refundStaleMatches } from '@tycoon/db';
+import { ensureUser, getLook, refundStaleMatches } from '@tycoon/db';
 import { cleanName } from '@tycoon/protocol';
 import { db, isSameOrigin, readSession, writeSession } from '../../../lib/server';
 
@@ -8,11 +8,10 @@ export async function GET(request: NextRequest) {
   const session = await readSession(request);
   if (!session) return NextResponse.json({ error: 'noSession' }, { status: 401 });
   const database = await db();
-  await ensureUser(database, { id: session.pid, name: session.name });
-  // Safety net: give antes back for matches whose table never reported a result.
+  // Safety net for matches from when chips were wagered: give antes back if their table never reported a result.
   await refundStaleMatches(database).catch((error) => console.error('refundStaleMatches failed', error));
-  const { granted, account } = await refillIfBroke(database, session.pid);
-  return NextResponse.json({ account: { ...account, look: await getLook(database, session.pid) }, refilled: granted });
+  const account = await ensureUser(database, { id: session.pid, name: session.name });
+  return NextResponse.json({ account: { ...account, look: await getLook(database, session.pid) } });
 }
 
 /** Creates the guest session or renames the player. */
@@ -25,10 +24,7 @@ export async function POST(request: NextRequest) {
   const session = { pid: existing?.pid ?? crypto.randomUUID(), name: cleanName(body?.name) };
   const database = await db();
   const account = await ensureUser(database, { id: session.pid, name: session.name });
-  const response = NextResponse.json({
-    account: { ...account, look: await getLook(database, session.pid) },
-    refilled: false,
-  });
+  const response = NextResponse.json({ account: { ...account, look: await getLook(database, session.pid) } });
   await writeSession(response, session);
   return response;
 }
