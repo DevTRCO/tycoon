@@ -71,6 +71,8 @@ interface TableData {
   /** Match ids whose antes may have been debited without a match to show for it. */
   refunds: string[];
   settleAttempts: number;
+  /** Players who left the running match on purpose; bot logic plays for them without waiting. */
+  left: string[];
   /** Since when no human has been connected, if so. */
   emptySince: number | null;
 }
@@ -161,7 +163,7 @@ export class Table extends DurableObject<Env> {
       const stored = await this.ctx.storage.get<TableData>('table');
       // Defaults keep tables readable that were stored by an older version.
       this.data = stored
-        ? { ...stored, refunds: stored.refunds ?? [], settleAttempts: stored.settleAttempts ?? 0, clock: stored.clock ?? Date.now(), openedAt: stored.openedAt ?? Date.now(), alarmAt: stored.alarmAt ?? null, emptySince: stored.emptySince ?? null }
+        ? { ...stored, refunds: stored.refunds ?? [], settleAttempts: stored.settleAttempts ?? 0, clock: stored.clock ?? Date.now(), openedAt: stored.openedAt ?? Date.now(), alarmAt: stored.alarmAt ?? null, emptySince: stored.emptySince ?? null, left: stored.left ?? [] }
         : null;
     }
     return this.data;
@@ -210,6 +212,7 @@ export class Table extends DurableObject<Env> {
         refunds: [],
         settleAttempts: 0,
         emptySince: null,
+        left: [],
       };
       this.data = data;
     } else {
@@ -232,6 +235,9 @@ export class Table extends DurableObject<Env> {
       this.send(old, { type: 'rejected', reason: 'replaced' });
       old.close(CLOSE_REPLACED, 'replaced');
     }
+
+    // Coming back after leaving is allowed: the player takes the seat over again.
+    data.left = data.left.filter((id) => id !== pid);
 
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
@@ -299,6 +305,13 @@ export class Table extends DurableObject<Env> {
       return this.start(data, ws);
     }
 
+    if (msg.type === 'leave') {
+      // In the room, closing the connection already frees the seat.
+      if (data.match && data.match.phase !== 'matchEnd' && !data.left.includes(pid)) data.left.push(pid);
+      await this.ctx.storage.put('table', data);
+      return this.webSocketClose(ws, 1000);
+    }
+
     const match = data.match;
     if (!match) return this.send(ws, { type: 'error', code: 'wrongPhase' });
 
@@ -310,6 +323,7 @@ export class Table extends DurableObject<Env> {
       data.hostId = pid;
       data.humans = data.humans.filter((h) => here.has(h.id));
       data.bots = [];
+      data.left = [];
       data.match = null;
       data.matchId = null;
       data.net = null;
@@ -396,6 +410,7 @@ export class Table extends DurableObject<Env> {
     }
 
     data.bots = bots;
+    data.left = [];
     data.matchId = matchId;
     data.match = createMatch({ players: shuffle(players, rng).map((p) => p.id) }, rng);
     data.settled = false;
@@ -517,7 +532,7 @@ export class Table extends DurableObject<Env> {
   // ---- helpers ------------------------------------------------------------
 
   private isBot(data: TableData, id: PlayerId): boolean {
-    return data.bots.some((b) => b.id === id);
+    return data.left.includes(id) || data.bots.some((b) => b.id === id);
   }
 
   /** Player ids with an open connection. */
@@ -650,7 +665,7 @@ function parseMessage(raw: string | ArrayBuffer): ClientMessage | null {
   }
   if (typeof msg !== 'object' || msg === null) return null;
   const { type, cardIds } = msg as { type?: unknown; cardIds?: unknown };
-  if (type === 'pass' || type === 'next' || type === 'rematch' || type === 'start') return { type };
+  if (type === 'pass' || type === 'next' || type === 'rematch' || type === 'start' || type === 'leave') return { type };
   if (type === 'play' || type === 'give') {
     if (!Array.isArray(cardIds) || cardIds.length > 4) return null;
     if (!cardIds.every((id): id is string => typeof id === 'string')) return null;

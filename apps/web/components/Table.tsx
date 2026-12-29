@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { JOKER_RANK, analyzeSet, beats, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
 import type { Stake, Visibility } from '@tycoon/protocol';
-import { chips } from '../lib/config';
+import { HTTP_SERVER, chips } from '../lib/config';
 import { CardMotifs, CardView } from './CardView';
 import { playableIds } from './hints';
 import { angleOf, prefersReducedMotion, type Origin } from './motion';
@@ -61,7 +62,33 @@ const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3
 export function Table(props: { tableId: string; visibility: Visibility; stake: Stake }) {
   const { tableId, visibility, stake } = props;
   const create = useMemo(() => ({ visibility, stake }), [visibility, stake]);
-  const { state, lobby, connection, needsName, rejected, error, send, rejoin } = useTable(tableId, create);
+  const { state, lobby, connection, needsName, rejected, error, send, rejoin, leave } = useTable(tableId, create);
+  const router = useRouter();
+  const [confirmLeave, setConfirmLeave] = useState(false);
+
+  /** Straight to another public table at this stake. */
+  const nextQuick = useMemo(
+    () => async () => {
+      try {
+        const response = await fetch(`${HTTP_SERVER}/quick?stake=${stake}`);
+        const { tableId: next } = (await response.json()) as { tableId: string };
+        if (next === tableId) return router.replace('/');
+        router.replace(`/tisch/${next}?v=public&stake=${stake}`);
+      } catch {
+        router.replace('/');
+      }
+    },
+    [router, stake, tableId],
+  );
+
+  // Quick play can point at a table that filled up a moment ago: look for the next one instead of a dead end.
+  const quickRetries = useRef(0);
+  useEffect(() => {
+    if (visibility !== 'public' || (rejected !== 'full' && rejected !== 'inProgress')) return;
+    if (quickRetries.current++ >= 3) return;
+    const timer = setTimeout(() => void nextQuick(), 600);
+    return () => clearTimeout(timer);
+  }, [rejected, visibility, nextQuick]);
   const [selected, setSelected] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMutedState] = useState(false);
@@ -297,6 +324,9 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           <span className="chip">Runde {view.round}/{view.rules.rounds}</span>
           {stage.revolution && <span className="chip hot">Revolution</span>}
           {connection !== 'open' && <span className="chip hot">Verbindung weg …</span>}
+          <button type="button" className="chip leave" onClick={() => setConfirmLeave(true)}>
+            Verlassen
+          </button>
           <button
             type="button"
             className={`chip sound${muted ? ' off' : ''}`}
@@ -470,7 +500,34 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           isHost={state.hostId === you}
           onNext={() => send({ type: 'next' })}
           onRematch={() => send({ type: 'rematch' })}
+          onQuick={state.visibility === 'public' ? () => void nextQuick() : undefined}
         />
+      )}
+
+      {confirmLeave && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="leave-title">
+          <div className="panel leave-panel">
+            <h2 id="leave-title">Spiel verlassen?</h2>
+            <p>
+              Ein Bot spielt deinen Platz zu Ende. Dein Einsatz bleibt im Topf und das Ergebnis wird trotzdem
+              gebucht. Über die Startseite kommst du zurück, solange das Match läuft.
+            </p>
+            <div className="actions">
+              <button className="btn ghost" onClick={() => setConfirmLeave(false)} autoFocus>
+                Weiterspielen
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  leave();
+                  router.push('/');
+                }}
+              >
+                Verlassen
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );
@@ -484,8 +541,9 @@ function Results(props: {
   isHost: boolean;
   onNext: () => void;
   onRematch: () => void;
+  onQuick?: () => void;
 }) {
-  const { state, nameOf, titles, secondsLeft, isHost, onNext, onRematch } = props;
+  const { state, nameOf, titles, secondsLeft, isHost, onNext, onRematch, onQuick } = props;
   const { view, standings } = state;
   const matchOver = view.phase === 'matchEnd' && !!standings;
   const order = matchOver ? standings! : view.placement!;
@@ -516,6 +574,11 @@ function Results(props: {
             <Link href="/" className="btn ghost">
               Zur Startseite
             </Link>
+            {onQuick && (
+              <button className="btn ghost" onClick={onQuick}>
+                Neues Schnellspiel
+              </button>
+            )}
             {isHost ? (
               <button className="btn primary" onClick={onRematch}>
                 Zurück in den Raum

@@ -20,6 +20,33 @@ function nextPassed(prev: PlayerId[], events: GameEvent[]): PlayerId[] {
   return passed;
 }
 
+const ACTIVE_KEY = 'tycoon.activeTable';
+
+/** The table with a match this browser is part of, so the start page can offer the way back. */
+export function activeTable(): string | null {
+  try {
+    return window.localStorage.getItem(ACTIVE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberActiveTable(id: string): void {
+  try {
+    window.localStorage.setItem(ACTIVE_KEY, id);
+  } catch {
+    // Storage unavailable; the way back is then only the browser history.
+  }
+}
+
+export function forgetActiveTable(id?: string): void {
+  try {
+    if (!id || window.localStorage.getItem(ACTIVE_KEY) === id) window.localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
 export function useTable(tableId: string, create: { visibility: Visibility; stake: Stake }) {
   const [state, setState] = useState<TableState | null>(null);
   const [lobby, setLobby] = useState<LobbyState | null>(null);
@@ -31,6 +58,7 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
   const [error, setError] = useState<{ key: number; code: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const socket = useRef<WebSocket | null>(null);
+  const left = useRef(false);
   const { visibility, stake } = create;
 
   useEffect(() => {
@@ -40,7 +68,7 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
     let counter = 0;
 
     const again = (ms: number) => {
-      if (disposed || done) return;
+      if (disposed || done || left.current) return;
       setConnection('closed');
       retry = setTimeout(connect, ms);
     };
@@ -73,6 +101,7 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
         } else if (msg.type === 'rejected') {
           if (msg.reason === 'badTicket') return; // The ticket expired; reconnecting fetches a new one.
           done = true;
+          forgetActiveTable(tableId);
           setRejected(msg.reason);
           ws.close();
         } else if (msg.type === 'lobby') {
@@ -82,6 +111,8 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
         } else {
           setState(msg);
           setLobby(null);
+          if (msg.view.phase === 'matchEnd') forgetActiveTable(tableId);
+          else rememberActiveTable(tableId);
           setPassed((prev) => (msg.events.length ? nextPassed(prev, msg.events) : prev));
           if (msg.events.length) setEvents({ key: ++counter, list: msg.events });
         }
@@ -101,6 +132,12 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
   }, []);
 
+  /** Give up the seat for good and stop reconnecting. */
+  const leave = useCallback(() => {
+    left.current = true;
+    send({ type: 'leave' });
+  }, [send]);
+
   /** Call after the guest session was created to try again. */
   const rejoin = useCallback(() => {
     setNeedsName(false);
@@ -109,5 +146,5 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
     setAttempt((n) => n + 1);
   }, []);
 
-  return { state, lobby, connection, needsName, rejected, passed, events, error, send, rejoin };
+  return { state, lobby, connection, needsName, rejected, passed, events, error, send, rejoin, leave };
 }

@@ -62,7 +62,9 @@ export type ClientMessage =
   | { type: 'pass' }
   | { type: 'give'; cardIds: string[] }
   | { type: 'next' }
-  | { type: 'rematch' };
+  | { type: 'rematch' }
+  /** Give up the seat in a running match for good; bot logic plays it out. */
+  | { type: 'leave' };
 
 export type RejectReason = 'badTicket' | 'full' | 'inProgress' | 'replaced' | 'noChips';
 

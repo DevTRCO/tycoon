@@ -1,5 +1,6 @@
 'use client';
 
+import { activeTable, forgetActiveTable } from '../components/useTable';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -23,6 +24,8 @@ export default function Home() {
   const [stake, setStake] = useState<Stake>(STAKES[0]);
   const [code, setCode] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  const [resume, setResume] = useState<string | null>(null);
+  useEffect(() => setResume(activeTable()), []);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -116,6 +119,26 @@ export default function Home() {
         </button>
       </section>
       {note && <p className="note">{note}</p>}
+
+      {resume && (
+        <div className="resume">
+          <span>Du sitzt noch in einem laufenden Match.</span>
+          <span className="actions left">
+            <button className="btn primary" onClick={() => router.push(`/tisch/${resume}`)}>
+              Zurück zum Tisch
+            </button>
+            <button
+              className="btn ghost"
+              onClick={() => {
+                forgetActiveTable();
+                setResume(null);
+              }}
+            >
+              Ausblenden
+            </button>
+          </span>
+        </div>
+      )}
 
       <section className="panel-dark">
         <span className="label">Einsatz pro Match</span>
