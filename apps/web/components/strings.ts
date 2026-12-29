@@ -260,7 +260,7 @@ export const en = {
   navBoard: 'Ranking',
   navGoals: 'Goals',
   navDeck: 'Deck',
-  navLook: 'Look',
+  navLook: 'Collection',
   navShop: 'Shop',
   soon: 'Soon',
 
@@ -294,7 +294,7 @@ export const en = {
   noteBadCode: 'Enter a valid room code.',
 
   // ---------- Start ----------
-  startStrap: 'Daifugō card game',
+  startStrap: 'Card game',
   startClaim: ['Be the first to play all your cards.'],
   resumeText: 'You have a match running.',
   resumeBack: 'Back to table',
@@ -398,7 +398,7 @@ export const en = {
   metaRetry: 'Retry',
   metaToStart: 'Start page',
   metaErrForbidden: 'Not allowed.',
-  metaErrNoSession: 'Enter a name first.',
+  metaErrNoSession: 'Pick a name to start.',
   metaErrBadRequest: 'That request was not valid.',
   metaErrNotFound: 'That item does not exist.',
   metaErrNotDone: 'Goal not finished yet.',
@@ -440,8 +440,8 @@ export const en = {
   kindTableNote: 'The surface you play on.',
   deckTitle: 'Deck',
   deckStrap: 'Card backs and faces',
-  lookTitle: 'Look',
-  lookStrap: 'Portrait and table felt',
+  lookTitle: 'Collection',
+  lookStrap: '',
   shopTitle: 'Shop',
   shopStrap: 'Pay with chips',
   shopBuy: 'Buy',

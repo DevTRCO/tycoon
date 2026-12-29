@@ -1,6 +1,6 @@
-import { PickerScreen } from '../../components/Meta';
-import { en } from '../../components/strings';
+import { redirect } from 'next/navigation';
 
+/** Card backs and faces moved into the collection. */
 export default function DeckPage() {
-  return <PickerScreen screen="deck" title={en.deckTitle} strap={en.deckStrap} kinds={['cardBack', 'cardFace']} />;
+  redirect('/look');
 }

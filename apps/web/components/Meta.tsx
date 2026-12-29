@@ -46,10 +46,23 @@ function MetaFrame({ screen, title, strap, children }: { screen: string; title: 
           )}
           {meta === undefined && <p className="f-meta-wait">{en.metaLoading}</p>}
           {meta === null && signedOut && (
-            <p className="f-soon warn" role="alert">
-              <span>{en.metaErrNoSession}</span>
-              <a href="/">{en.metaToStart}</a>
-            </p>
+            <form
+              className="f-card"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const name = new FormData(event.currentTarget).get('name');
+                void acc.saveName(typeof name === 'string' ? name : '').then((ok) => ok && reload());
+              }}
+            >
+              <h2>{en.metaErrNoSession}</h2>
+              <label className="f-label" htmlFor="meta-name">
+                {en.nameLabel}
+              </label>
+              <input id="meta-name" name="name" className="f-input" maxLength={16} placeholder={en.namePlaceholder} autoComplete="nickname" />
+              <button className="f-go" type="submit" disabled={acc.busy}>
+                {en.nameGo}
+              </button>
+            </form>
           )}
           {meta === null && !signedOut && (
             <p className="f-soon warn" role="alert">

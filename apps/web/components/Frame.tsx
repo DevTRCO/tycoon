@@ -176,10 +176,8 @@ export function Frame(props: FrameProps) {
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: '/rangliste', label: en.navBoard, icon: 'board' },
   { href: '/ziele', label: en.navGoals, icon: 'goals' },
-  { href: '/deck', label: en.navDeck, icon: 'deck' },
   { href: '/look', label: en.navLook, icon: 'look' },
   { href: '/tausch', label: en.navShop, icon: 'shop' },
-  { href: '/regeln', label: en.navRules, icon: 'rules' },
 ];
 
 function NavBar({ nav }: { nav?: Go }) {
