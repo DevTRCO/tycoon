@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
   applyAction,
+  WHEEL_RANK,
+  analyzeSet,
+  beats,
   buildDeck,
   card,
+  deckCounts,
+  rankLabel,
+  shuffle,
+  sortHand,
+  strength,
   chooseBotAction,
   createMatch,
   legalPlays,
@@ -81,10 +89,18 @@ describe('deck and deal', () => {
     expect(new Set(deck.map((c) => c.id)).size).toBe(54);
   });
 
+  it('has 56 unique cards with two jokers and two Wheels', () => {
+    const deck = buildDeck(2, 2);
+    expect(deck).toHaveLength(56);
+    expect(new Set(deck.map((c) => c.id)).size).toBe(56);
+    expect(deck.filter((c) => c.rank === WHEEL_RANK)).toEqual([card('W1'), card('W2')]);
+    expect(card('W1')).toEqual({ id: 'W1', rank: 17, suit: null });
+  });
+
   it('deals all cards and lets the holder of the 3 of diamonds lead', () => {
     const state = createMatch({ players: ['a', 'b', 'c', 'd'] }, seeded(1));
     const sizes = state.players.map((p) => state.hands[p]!.length).sort();
-    expect(sizes).toEqual([13, 13, 14, 14]);
+    expect(sizes).toEqual([14, 14, 14, 14]);
     expect(state.hands[state.turn!]!.some((c) => c.id === 'D3')).toBe(true);
   });
 
@@ -276,14 +292,16 @@ describe('card exchange', () => {
     expect(state.phase).toBe('exchange');
     const sizes = Object.fromEntries(state.players.map((p) => [p, state.hands[p]!.length]));
     const total = Object.values(sizes).reduce((x, y) => x + y, 0);
-    expect(total).toBe(54);
+    expect(total).toBe(56);
     expect(state.pendingGives).toEqual([
       { from: 'a', to: 'd', count: 2 },
       { from: 'b', to: 'c', count: 1 },
     ]);
     // The beggar kept nothing stronger than what the tycoon received.
-    const beggarBest = Math.max(...state.hands.d!.map((c) => c.rank));
-    const tycoonTopTwo = state.hands.a!.map((c) => c.rank).sort((x, y) => y - x)[1]!;
+    // Wheels are not part of the exchange.
+    const ranks = (p: string) => state.hands[p]!.filter((c) => c.rank !== WHEEL_RANK).map((c) => c.rank);
+    const beggarBest = Math.max(...ranks('d'));
+    const tycoonTopTwo = ranks('a').sort((x, y) => y - x)[1]!;
     expect(tycoonTopTwo).toBeGreaterThanOrEqual(beggarBest);
   });
 
@@ -300,7 +318,283 @@ describe('card exchange', () => {
     expect(state.phase).toBe('play');
     expect(state.turn).toBe('d');
     const sizes = state.players.map((p) => state.hands[p]!.length).sort();
-    expect(sizes).toEqual([13, 13, 14, 14]);
+    expect(sizes).toEqual([14, 14, 14, 14]);
+  });
+});
+
+describe('the Wheel', () => {
+  const wheelsIn = (state: MatchState, p: string) => state.hands[p]!.filter((c) => c.rank === WHEEL_RANK).length;
+  const holders = (state: MatchState) => state.players.filter((p) => wheelsIn(state, p) > 0);
+
+  it('is on by default, labelled W and sorted to the left of the hand', () => {
+    expect(DEFAULT_RULES.wheels).toBe(2);
+    expect(rankLabel(WHEEL_RANK)).toBe('W');
+    expect(sortHand(['JK1', 'S2', 'W1', 'H3', 'D9'].map(card)).map((c) => c.id)).toEqual(['W1', 'H3', 'D9', 'S2', 'JK1']);
+    expect(() => createMatch({ players: ['a', 'b', 'c'], rules: { wheels: 3 } }, seeded(1))).toThrow();
+    expect(() => createMatch({ players: ['a', 'b', 'c'], rules: { wheels: -1 } }, seeded(1))).toThrow();
+    expect(() => createMatch({ players: ['a', 'b', 'c'], rules: { wheels: 1.5 } }, seeded(1))).toThrow();
+  });
+
+  it.each([3, 4, 5])('never deals two Wheels to one of %i players', (playerCount) => {
+    const players = ['a', 'b', 'c', 'd', 'e'].slice(0, playerCount);
+    let swapped = 0;
+    for (let seed = 1; seed <= 600; seed++) {
+      const state = createMatch({ players }, seeded(seed));
+      const all = Object.values(state.hands).flat();
+      expect(all).toHaveLength(56);
+      expect(new Set(all.map((c) => c.id)).size).toBe(56);
+      expect(holders(state)).toHaveLength(2);
+      for (const p of players) {
+        expect(wheelsIn(state, p)).toBeLessThanOrEqual(1);
+        expect(state.hands[p]).toEqual(sortHand(state.hands[p]!));
+      }
+      const sizes = players.map((p) => state.hands[p]!.length);
+      expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+      // Same seed, same deal.
+      expect(createMatch({ players }, seeded(seed)).hands).toEqual(state.hands);
+
+      // The plain deal of the same shuffle: where it put both Wheels in one hand, a swap happened.
+      const deck = shuffle(buildDeck(2, 2), seeded(seed));
+      const seat = deck.flatMap((c, i) => (c.rank === WHEEL_RANK ? [i % playerCount] : []));
+      if (seat[0] === seat[1]) swapped += 1;
+    }
+    expect(swapped).toBeGreaterThan(20);
+  });
+
+  it('keeps one Wheel per player in later rounds too', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const ended = table(
+        { a: [], b: [], c: [], d: [] },
+        { phase: 'roundEnd', turn: null, placement: ['a', 'b', 'c', 'd'] },
+      );
+      const next = startNextRound(ended, seeded(seed));
+      if (!next.ok) throw new Error(next.error);
+      expect(holders(next.state)).toHaveLength(2);
+    }
+  });
+
+  it('is legal as a lead and on top of any pile', () => {
+    const hands = { a: ['W1', 'D9', 'C4'], b: ['S7', 'CK', 'C5'], c: ['S6', 'HQ', 'C8'] };
+    const piles: Record<string, string[]> = {
+      single: ['H5'],
+      pair: ['HK', 'DK'],
+      triple: ['HA', 'DA', 'CA'],
+      quad: ['H10', 'D10', 'C10', 'S10'],
+      two: ['S2'],
+      joker: ['JK1'],
+      'two jokers': ['JK1', 'JK2'],
+    };
+    for (const revolution of [false, true]) {
+      const lead = table(hands, { revolution });
+      expect(legalPlays(lead, 'a').map((cards) => cards.map((c) => c.id))).toContainEqual(['W1']);
+      expect(ok(lead, play('a', 'W1')).state.turn).toBe('a');
+
+      for (const ids of Object.values(piles)) {
+        const cards = ids.map(card);
+        const pile = { cards, ...analyzeSet(cards)!, by: 'c' };
+        const s = table(hands, { revolution, pile, passCount: 1 });
+        expect(beats([card('W1')], pile, revolution, s.rules)).toBe(true);
+        expect(legalPlays(s, 'a').map((x) => x.map((c) => c.id))).toContainEqual(['W1']);
+        const result = ok(s, play('a', 'W1'));
+        expect(result.state.pile).toBeNull();
+        expect(result.state.passCount).toBe(0);
+        expect(result.state.turn).toBe('a');
+        // No revolution starts or ends because of a Wheel.
+        expect(result.state.revolution).toBe(revolution);
+        expect(result.events).toEqual([
+          { type: 'played', player: 'a', cards: [card('W1')] },
+          { type: 'wheelStop', player: 'a' },
+          { type: 'trickCleared', reason: 'wheelStop', lead: 'a' },
+        ]);
+      }
+    }
+  });
+
+  it('only offers plays the engine accepts when a Wheel is in the hand', () => {
+    const s = table(
+      { a: ['W1', 'S3', 'H9', 'D9', 'JK1'], b: ['C5', 'C6'], c: ['C7', 'C9'] },
+      { pile: { cards: [card('HK'), card('DK')], count: 2, rank: 13, by: 'c' } },
+    );
+    const plays = legalPlays(s, 'a').map((cards) => cards.map((c) => c.id));
+    expect(plays).toContainEqual(['W1']);
+    expect(plays.filter((ids) => ids.includes('W1'))).toEqual([['W1']]);
+    for (const ids of plays) expect(applyAction(s, play('a', ...ids)).ok).toBe(true);
+    // Not on somebody else's turn.
+    expect(legalPlays(s, 'b')).toEqual([]);
+    expect(err(s, play('b', 'C5'))).toBe('notYourTurn');
+  });
+
+  it('is never part of a set and never wild', () => {
+    const s = table({ a: ['W1', 'W2', 'D9', 'H9', 'JK1'], b: ['S7', 'CK'], c: ['S6', 'HQ'] });
+    expect(err(s, play('a', 'W1', 'D9'))).toBe('invalidSet');
+    expect(err(s, play('a', 'W1', 'D9', 'H9'))).toBe('invalidSet');
+    expect(err(s, play('a', 'W1', 'JK1'))).toBe('invalidSet');
+    expect(err(s, play('a', 'W1', 'W2'))).toBe('invalidSet');
+    expect(analyzeSet([card('W1')])).toEqual({ count: 1, rank: 17 });
+    expect(analyzeSet([card('W1'), card('D9')])).toBeNull();
+    const pair = table(
+      { a: ['W1', 'D9', 'H9'], b: ['S7', 'CK'], c: ['S6', 'HQ'] },
+      { pile: { cards: [card('H5'), card('D5')], count: 2, rank: 5, by: 'c' } },
+    );
+    expect(err(pair, play('a', 'W1', 'D9'))).toBe('invalidSet');
+    expect(typeof strength(WHEEL_RANK, true)).toBe('number');
+  });
+
+  it('counts as an ordinary card played: it leaves the hand and shows up in the tracker', () => {
+    const s = table({ a: ['W1', 'D9'], b: ['S7', 'CK'], c: ['S6', 'HQ'] }, { seen: [] });
+    const before = viewFor(s, 'b');
+    expect(before.deckCounts[17]).toBe(2);
+    expect(before.seen[17]).toBe(0);
+    expect(Object.keys(before.seen)).toEqual(Object.keys(before.deckCounts));
+    const after = ok(s, play('a', 'W1')).state;
+    expect(after.hands.a!.map((c) => c.id)).toEqual(['D9']);
+    for (const viewer of ['a', 'b', 'c']) expect(viewFor(after, viewer).seen[17]).toBe(1);
+  });
+
+  it('going out with a Wheel passes the lead to the next player', () => {
+    const s = table(
+      { a: ['S4', 'S9'], b: ['W1'], c: ['S6', 'HQ'], d: ['D5', 'D7'] },
+      { turn: 'b', pile: { cards: [card('S2')], count: 1, rank: 15, by: 'a' } },
+    );
+    const result = ok(s, play('b', 'W1'));
+    expect(result.state.finished).toEqual(['b']);
+    expect(result.state.pile).toBeNull();
+    expect(result.state.turn).toBe('c');
+    expect(result.events).toEqual([
+      { type: 'played', player: 'b', cards: [card('W1')] },
+      { type: 'wheelStop', player: 'b' },
+      { type: 'finished', player: 'b', place: 1 },
+      { type: 'trickCleared', reason: 'wheelStop', lead: 'c' },
+    ]);
+    // Same as going out with an 8.
+    const eight = ok(table({ a: ['S4', 'S9'], b: ['S8'], c: ['S6', 'HQ'], d: ['D5'] }, { turn: 'b' }), play('b', 'S8'));
+    expect(eight.state.turn).toBe(result.state.turn);
+  });
+
+  it('ends the round, bankrupts and scores like any other last card', () => {
+    const last = table({ a: ['W1'], b: ['CA'] , c: [] }, { finished: ['c'] }, { rounds: 1 });
+    const done = ok(last, play('a', 'W1'));
+    expect(done.state.placement).toEqual(['c', 'a', 'b']);
+    expect(done.state.scores).toEqual({ c: 2, a: 1, b: 0 });
+    expect(done.state.phase).toBe('matchEnd');
+    expect(done.events.map((e) => e.type)).toEqual(['played', 'wheelStop', 'finished', 'roundEnded', 'matchEnded']);
+
+    const tycoon = table(
+      { a: ['S4', 'S9'], b: ['W2'], c: ['S6', 'HQ'], d: ['D5', 'D7'] },
+      { turn: 'b', round: 2, prevPlacement: ['a', 'b', 'c', 'd'] },
+    );
+    const result = ok(tycoon, play('b', 'W2')).state;
+    expect(result.bankrupt).toBe('a');
+    expect(result.turn).toBe('c');
+  });
+
+  it('never changes hands in the exchange', () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const ended = () =>
+        table({ a: [], b: [], c: [], d: [] }, { phase: 'roundEnd', turn: null, placement: ['a', 'b', 'c', 'd'] });
+      // The same deal without an exchange shows who was dealt the Wheels.
+      const plain = startNextRound({ ...ended(), rules: { ...DEFAULT_RULES, exchange: false } }, seeded(seed));
+      const next = startNextRound(ended(), seeded(seed));
+      if (!plain.ok || !next.ok) throw new Error('deal failed');
+      let state = next.state;
+      expect(state.phase).toBe('exchange');
+      expect(holders(state)).toEqual(holders(plain.state));
+
+      for (const giver of ['a', 'b']) {
+        const wheel = state.hands[giver]!.find((c) => c.rank === WHEEL_RANK);
+        if (!wheel) continue;
+        checked += 1;
+        const count = state.pendingGives.find((g) => g.from === giver)!.count;
+        const others = state.hands[giver]!.filter((c) => c !== wheel).slice(0, count - 1);
+        const give: Action = { type: 'give', player: giver, cardIds: [wheel.id, ...others.map((c) => c.id)] };
+        expect(err(state, give)).toBe('wheelNotTradable');
+      }
+      while (state.phase === 'exchange') {
+        const giver = state.pendingGives[0]!.from;
+        state = ok(state, chooseBotAction(state, giver, seed % 2 ? 'hard' : 'normal')!).state;
+      }
+      expect(holders(state)).toEqual(holders(plain.state));
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it('skips a Wheel when the beggar hands over the strongest cards', () => {
+    // Find deals where the beggar holds a Wheel: it stays, the two best other cards go.
+    let found = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const ended = () =>
+        table({ a: [], b: [], c: [], d: [] }, { phase: 'roundEnd', turn: null, placement: ['a', 'b', 'c', 'd'] });
+      const plain = startNextRound({ ...ended(), rules: { ...DEFAULT_RULES, exchange: false } }, seeded(seed));
+      const next = startNextRound(ended(), seeded(seed));
+      if (!plain.ok || !next.ok) throw new Error('deal failed');
+      const before = plain.state.hands.d!;
+      if (!before.some((c) => c.rank === WHEEL_RANK)) continue;
+      found += 1;
+      const expected = before
+        .filter((c) => c.rank !== WHEEL_RANK)
+        .sort((x, y) => y.rank - x.rank || x.id.localeCompare(y.id))
+        .slice(0, 2)
+        .map((c) => c.id);
+      const after = new Set(next.state.hands.d!.map((c) => c.id));
+      expect(before.filter((c) => !after.has(c.id)).map((c) => c.id).sort()).toEqual(expected.sort());
+      expect(next.state.hands.d!).toHaveLength(12);
+    }
+    expect(found).toBeGreaterThan(20);
+  });
+
+  it('hides the Wheels of the other players', () => {
+    const state = createMatch({ players: ['a', 'b', 'c', 'd'] }, seeded(3));
+    const [first, second] = holders(state);
+    const outsider = state.players.find((p) => p !== first && p !== second)!;
+    const serialized = JSON.stringify(viewFor(state, outsider));
+    expect(serialized).not.toContain('"W1"');
+    expect(serialized).not.toContain('"W2"');
+    expect(serialized).not.toContain('"rank":17');
+    expect(JSON.stringify(viewFor(state, first!))).not.toContain(`"${state.hands[second!]!.find((c) => c.rank === 17)!.id}"`);
+  });
+});
+
+describe('without Wheels', () => {
+  it('wheels: 0 is the 54-card game, dealt exactly as before', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const state = createMatch({ players: ['a', 'b', 'c', 'd'], rules: { wheels: 0 } }, seeded(seed));
+      const all = Object.values(state.hands).flat();
+      expect(all).toHaveLength(54);
+      expect(all.some((c) => c.rank === WHEEL_RANK)).toBe(false);
+      expect(state.players.map((p) => state.hands[p]!.length).sort()).toEqual([13, 13, 14, 14]);
+      // The deal the engine made before the card existed: shuffle the 54 cards, deal round-robin.
+      const deck = shuffle(buildDeck(2), seeded(seed));
+      state.players.forEach((p, seat) => {
+        expect(state.hands[p]).toEqual(sortHand(deck.filter((_, i) => i % 4 === seat)));
+      });
+      expect(legalPlays(state, state.turn!).flat().some((c) => c.rank === WHEEL_RANK)).toBe(false);
+    }
+    expect(deckCounts({ ...DEFAULT_RULES, wheels: 0 })[17]).toBe(0);
+    expect(viewFor(createMatch({ players: ['a', 'b', 'c'], rules: { wheels: 0 } }, seeded(1)), 'a').seen[17]).toBe(0);
+  });
+
+  it('treats matches stored before the rule existed as wheels: 0', () => {
+    const { wheels: _dropped, ...oldRules } = DEFAULT_RULES;
+    const stored = createMatch({ players: ['a', 'b', 'c', 'd'], rules: { wheels: 0 } }, seeded(5));
+    let state = { ...stored, rules: oldRules as Rules };
+    expect(viewFor(state, 'a').deckCounts[17]).toBe(0);
+    const rng = seeded(9);
+    let steps = 0;
+    while (state.phase !== 'matchEnd') {
+      if (++steps > 5000) throw new Error('did not finish');
+      if (state.phase === 'roundEnd') {
+        const next = startNextRound(state, rng);
+        if (!next.ok) throw new Error(next.error);
+        state = next.state;
+        expect(Object.values(state.hands).flat()).toHaveLength(54);
+        continue;
+      }
+      const actor = state.phase === 'exchange' ? state.pendingGives[0]!.from : state.turn!;
+      state = ok(state, chooseBotAction(state, actor, 'hard')!).state;
+    }
+    expect(state.history).toHaveLength(3);
+    expect('wheels' in state.rules).toBe(false);
   });
 });
 

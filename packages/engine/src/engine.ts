@@ -1,7 +1,9 @@
-import { buildDeck, isJoker, shuffle, sortHand, strength } from './cards';
+import { buildDeck, isJoker, isWheel, shuffle, sortHand, strength } from './cards';
 import {
   DEFAULT_RULES,
   JOKER_RANK,
+  WHEEL_RANK,
+  wheelCount,
   type Action,
   type Card,
   type ErrorCode,
@@ -26,9 +28,13 @@ export const MAX_PLAYERS = 5;
 // Sets and comparison
 // ---------------------------------------------------------------------------
 
-/** Returns count and rank of a set, or null if the cards do not form one. Jokers are wild. */
+/**
+ * Returns count and rank of a set, or null if the cards do not form one. Jokers are wild.
+ * A Wheel only ever stands alone.
+ */
 export function analyzeSet(cards: Card[]): { count: number; rank: number } | null {
   if (cards.length < 1 || cards.length > 4) return null;
+  if (cards.some(isWheel)) return cards.length === 1 ? { count: 1, rank: WHEEL_RANK } : null;
   const naturals = cards.filter((c) => !isJoker(c));
   if (naturals.length === 0) return { count: cards.length, rank: JOKER_RANK };
   const rank = naturals[0]!.rank;
@@ -48,7 +54,10 @@ function beatsJokerWithSpadeThree(cards: Card[], pile: Pile, rules: Rules): bool
 
 export function beats(cards: Card[], pile: Pile, revolution: boolean, rules: Rules): boolean {
   const set = analyzeSet(cards);
-  if (!set || set.count !== pile.count) return false;
+  if (!set) return false;
+  // A lone Wheel goes on any pile; nothing follows it because the trick is over.
+  if (set.rank === WHEEL_RANK) return true;
+  if (set.count !== pile.count || pile.rank === WHEEL_RANK) return false;
   if (beatsJokerWithSpadeThree(cards, pile, rules)) return true;
   return strength(set.rank, revolution) > strength(pile.rank, revolution);
 }
@@ -113,6 +122,8 @@ export function createMatch(
     throw new Error(`Tycoon needs ${MIN_PLAYERS}-${MAX_PLAYERS} players`);
   }
   if (new Set(players).size !== players.length) throw new Error('Duplicate player ids');
+  const wheels = config.rules?.wheels ?? DEFAULT_RULES.wheels;
+  if (!Number.isInteger(wheels) || wheels < 0 || wheels > 2) throw new Error('Rules allow 0-2 Wheels');
   const state: MatchState = {
     rules: { ...DEFAULT_RULES, ...config.rules },
     players: [...players],
@@ -147,8 +158,9 @@ export function startNextRound(prev: MatchState, rng: Rng): Result {
   return { ok: true, state, events };
 }
 
+/** The cards a lower title has to hand over, strongest first. Wheels never change hands. */
 function strongestFirst(hand: Card[]): Card[] {
-  return [...hand].sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id));
+  return hand.filter((c) => !isWheel(c)).sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id));
 }
 
 function moveCards(state: MatchState, from: PlayerId, to: PlayerId, cards: Card[]): void {
@@ -157,12 +169,32 @@ function moveCards(state: MatchState, from: PlayerId, to: PlayerId, cards: Card[
   state.hands[to] = sortHand([...state.hands[to]!, ...cards]);
 }
 
+/**
+ * Nobody is dealt more than one Wheel: a surplus Wheel is swapped for a random ordinary card
+ * (no Wheel, no joker) of a hand without one. Draws from the rng only when a swap is needed.
+ */
+function spreadWheels(hands: Card[][], rng: Rng): void {
+  for (const hand of hands) {
+    while (hand.filter(isWheel).length > 1) {
+      const targets = hands.filter((h) => !h.some(isWheel) && h.some((c) => !isJoker(c)));
+      if (targets.length === 0) return;
+      const target = targets[Math.floor(rng() * targets.length)]!;
+      const ordinary = target.filter((c) => !isJoker(c));
+      const swap = ordinary[Math.floor(rng() * ordinary.length)]!;
+      const wheel = hand.filter(isWheel)[1]!;
+      hand[hand.indexOf(wheel)] = swap;
+      target[target.indexOf(swap)] = wheel;
+    }
+  }
+}
+
 function deal(state: MatchState, rng: Rng, events: GameEvent[] = []): void {
   const n = state.players.length;
-  const deck = shuffle(buildDeck(state.rules.jokers), rng);
+  const deck = shuffle(buildDeck(state.rules.jokers, wheelCount(state.rules)), rng);
   const hands: Card[][] = state.players.map(() => []);
   const offset = (state.round - 1) % n;
   deck.forEach((c, i) => hands[(i + offset) % n]!.push(c));
+  spreadWheels(hands, rng);
   state.hands = Object.fromEntries(state.players.map((p, i) => [p, sortHand(hands[i]!)]));
   state.pile = null;
   state.passCount = 0;
@@ -248,6 +280,7 @@ function give(
   const cards = pickFromHand(state, player, cardIds);
   if (!cards) return 'cardNotInHand';
   if (cards.length !== pending.count) return 'wrongCount';
+  if (cards.some(isWheel)) return 'wheelNotTradable';
 
   moveCards(state, player, pending.to, cards);
   state.pendingGives = state.pendingGives.filter((g) => g !== pending);
@@ -305,7 +338,8 @@ function play(
   const { rules } = state;
   const previous = state.pile;
   let spadeThree = false;
-  if (previous) {
+  const wheel = set.rank === WHEEL_RANK;
+  if (previous && !wheel) {
     if (set.count !== previous.count) return 'wrongCount';
     if (!beats(cards, previous, state.revolution, rules)) return 'tooWeak';
     spadeThree = beatsJokerWithSpadeThree(cards, previous, rules);
@@ -317,6 +351,7 @@ function play(
   state.passCount = 0;
   state.seen = [...(state.seen ?? []), ...cardIds];
   events.push({ type: 'played', player, cards });
+  if (wheel) events.push({ type: 'wheelStop', player });
 
   if (rules.revolution && set.count === 4) {
     state.revolution = !state.revolution;
@@ -347,10 +382,11 @@ function play(
   }
 
   const eightStop = rules.eightStop && set.rank === 8;
-  if (eightStop || spadeThree) {
+  if (wheel || eightStop || spadeThree) {
     const lead = isActive(state, player) ? player : nextActive(state, player);
     clearTrick(state, lead);
-    events.push({ type: 'trickCleared', reason: eightStop ? 'eightStop' : 'spadeThree', lead });
+    const reason = wheel ? 'wheelStop' : eightStop ? 'eightStop' : 'spadeThree';
+    events.push({ type: 'trickCleared', reason, lead });
   } else {
     state.turn = nextActive(state, player);
   }
@@ -392,7 +428,7 @@ export function legalPlays(state: MatchState, player: PlayerId): Card[][] {
   const jokers = hand.filter(isJoker);
   const byRank = new Map<number, Card[]>();
   for (const c of hand) {
-    if (isJoker(c)) continue;
+    if (isJoker(c) || isWheel(c)) continue;
     const group = byRank.get(c.rank) ?? [];
     // Keep the 3 of spades for last so it is not spent as an ordinary 3.
     if (c.id === 'S3') group.push(c);
@@ -413,6 +449,9 @@ export function legalPlays(state: MatchState, player: PlayerId): Card[][] {
   }
   const spadeThree = hand.find((c) => c.id === 'S3');
   if (spadeThree && pile && pile.count === 1) plays.push([spadeThree]);
+  // The Wheel goes alone, on a lead and on any pile.
+  const wheel = hand.find(isWheel);
+  if (wheel) plays.push([wheel]);
 
   const seen = new Set<string>();
   return plays.filter((cards) => {
@@ -459,20 +498,24 @@ export function viewFor(state: MatchState, you: PlayerId): PlayerView {
   };
 }
 
-/** Cards per rank in the deck (3..15, 16 = joker). */
+/** Cards per rank in the deck (3..15, 16 = joker, 17 = Wheel). */
 export function deckCounts(rules: Rules): Record<number, number> {
   const counts: Record<number, number> = {};
-  for (const c of buildDeck(rules.jokers)) counts[c.rank] = (counts[c.rank] ?? 0) + 1;
+  for (const c of buildDeck(rules.jokers, wheelCount(rules))) counts[c.rank] = (counts[c.rank] ?? 0) + 1;
   counts[JOKER_RANK] ??= 0;
+  counts[WHEEL_RANK] ??= 0;
   return counts;
 }
 
 /** Cards played openly this round per rank; every rank of the deck is present, starting at 0. */
 export function seenCounts(state: MatchState): Record<number, number> {
-  const rankById = new Map(buildDeck(state.rules.jokers).map((c) => [c.id, c.rank]));
+  const rankById = new Map(
+    buildDeck(state.rules.jokers, wheelCount(state.rules)).map((c) => [c.id, c.rank]),
+  );
   const counts: Record<number, number> = {};
   for (const rank of new Set(rankById.values())) counts[rank] = 0;
   counts[JOKER_RANK] ??= 0;
+  counts[WHEEL_RANK] ??= 0;
   for (const id of state.seen ?? []) {
     const rank = rankById.get(id);
     if (rank !== undefined) counts[rank] = (counts[rank] ?? 0) + 1;

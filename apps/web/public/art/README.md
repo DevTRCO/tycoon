@@ -52,7 +52,9 @@ art exists the app draws the tier initial in a frame that gains corners per rank
 
 ## Portraits
 
-Square, shown from 30 px (leaderboard) to 84 px (profile) inside a thin frame. `avatar-default` is used on the
+Square, shown from 30 px (leaderboard) to 84 px (profile) inside a thin frame. At the table every opponent
+stands in a slanted segment of the top row with the same portrait shown large (36 px on phones, up to about
+190 px on desktop), its bottom edge on the segment's bottom edge. Keep the head in the upper two thirds. `avatar-default` is used on the
 start screen, in matchmaking, on room seats and in the leaderboard; bots get their own portrait.
 
 | Slot | Content | Ratio | Pixels | Transparency |
@@ -62,6 +64,15 @@ start screen, in matchmaking, on room seats and in the leaderboard; bots get the
 | `bot-juno` | Portrait of the bot Juno | 1:1 | 512×512 | no |
 | `bot-raban` | Portrait of the bot Raban | 1:1 | 512×512 | no |
 | `avatar-1` … `avatar-6` | Selectable portraits (Look, Tausch) | 1:1 | 512×512 | no |
+
+## Card motifs
+
+Drawn inside the card face in a 140×170 window. `card-wheel` sits on the inverted (ink) face of the special
+card "The Wheel", so draw it light on transparent. Until the art exists the card shows a line drawing.
+
+| Slot | Content | Ratio | Pixels | Transparency |
+| --- | --- | --- | --- | --- |
+| `card-wheel` | Motif of the Wheel card: a wheel of fortune, eight spokes | 14:17 | 420×510 | yes |
 
 ## Deck and table cosmetics (Deck, Look, Tausch)
 

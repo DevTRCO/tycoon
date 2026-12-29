@@ -1,6 +1,6 @@
 export type Suit = 'S' | 'H' | 'D' | 'C';
 
-/** rank: 3..10, J=11, Q=12, K=13, A=14, 2=15, Joker=16 (suit null). */
+/** rank: 3..10, J=11, Q=12, K=13, A=14, 2=15, Joker=16 (suit null), Wheel=17 (suit null). */
 export interface Card {
   id: string;
   rank: number;
@@ -8,6 +8,8 @@ export interface Card {
 }
 
 export const JOKER_RANK = 16;
+/** The Wheel: played alone on anything, ends the trick at once. Never part of a set. */
+export const WHEEL_RANK = 17;
 
 export type PlayerId = string;
 export type Title = 'tycoon' | 'rich' | 'commoner' | 'poor' | 'beggar';
@@ -27,6 +29,11 @@ export interface Rules {
   bankruptcy: boolean;
   /** Rounds per match. */
   rounds: number;
+  /**
+   * Number of Wheel cards in the deck (0-2). Absent in matches stored by older versions,
+   * which play without Wheels: read it through `wheelCount`.
+   */
+  wheels: number;
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -37,7 +44,13 @@ export const DEFAULT_RULES: Rules = {
   exchange: true,
   bankruptcy: true,
   rounds: 3,
+  wheels: 2,
 };
+
+/** Wheels in play under these rules; rules stored before the card existed count as 0. */
+export function wheelCount(rules: { wheels?: number }): number {
+  return rules.wheels ?? 0;
+}
 
 export interface Pile {
   cards: Card[];
@@ -89,11 +102,13 @@ export type Action =
   | { type: 'pass'; player: PlayerId }
   | { type: 'give'; player: PlayerId; cardIds: string[] };
 
-export type TrickEndReason = 'allPassed' | 'eightStop' | 'spadeThree';
+export type TrickEndReason = 'allPassed' | 'eightStop' | 'spadeThree' | 'wheelStop';
 
 export type GameEvent =
   | { type: 'played'; player: PlayerId; cards: Card[] }
   | { type: 'passed'; player: PlayerId }
+  /** A Wheel was played; always followed by `trickCleared` with reason 'wheelStop' unless the round ended. */
+  | { type: 'wheelStop'; player: PlayerId }
   | { type: 'trickCleared'; reason: TrickEndReason; lead: PlayerId }
   | { type: 'revolution'; active: boolean }
   | { type: 'finished'; player: PlayerId; place: number }
@@ -111,7 +126,8 @@ export type ErrorCode =
   | 'wrongCount'
   | 'tooWeak'
   | 'cannotPassOnLead'
-  | 'nothingToGive';
+  | 'nothingToGive'
+  | 'wheelNotTradable';
 
 export type Result =
   | { ok: true; state: MatchState; events: GameEvent[] }
@@ -142,7 +158,7 @@ export interface PlayerView {
   waitingForGives: PlayerId[];
   placement: PlayerId[] | null;
   /**
-   * Card tracker: cards played face-up this round, counted per rank (3..15, 16 = joker).
+   * Card tracker: cards played face-up this round, counted per rank (3..15, 16 = joker, 17 = Wheel).
    * A joker played as a wild counts as a joker. Cards moved in the exchange are not included.
    */
   seen: Record<number, number>;

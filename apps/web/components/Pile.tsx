@@ -1,22 +1,16 @@
 'use client';
 
 import { useLayoutEffect, useRef, type CSSProperties, type MutableRefObject } from 'react';
-import { analyzeSet, rankLabel, type PlayerId, type TrickEndReason } from '@tycoon/engine';
+import type { PlayerId } from '@tycoon/engine';
 import { CardView } from './CardView';
-import { T, fanSlot, flightFrames, heapPose, prefersReducedMotion, topTilt, type Origin, type TrickPlay } from './motion';
-
-const COUNT_LABEL = ['', '', 'Paar ', 'Drilling ', 'Vierling '];
-
-function describe(play: TrickPlay): string {
-  const set = analyzeSet(play.cards);
-  if (!set) return '';
-  return `${COUNT_LABEL[set.count] ?? ''}${rankLabel(set.rank)}`;
-}
+import { setLabel } from './hints';
+import { en } from './strings';
+import { T, fanSlot, flightFrames, heapPose, prefersReducedMotion, topTilt, type Origin, type SweepReason, type TrickPlay } from './motion';
 
 interface Props {
   trick: TrickPlay[];
   trickId: number;
-  sweep: { key: number; reason: TrickEndReason; lead: PlayerId } | null;
+  sweep: { key: number; reason: SweepReason; lead: PlayerId } | null;
   /** Start positions of cards that were just played; consumed here. */
   origins: MutableRefObject<Map<string, Origin>>;
   you: PlayerId;
@@ -91,6 +85,18 @@ export function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Prop
       root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards', easing: 'linear' });
       return;
     }
+    if (sweep.reason === 'wheelStop') {
+      // The Wheel: the whole heap is spun around its middle until nothing is left.
+      root.animate(
+        [
+          { transform: 'none', opacity: 1, easing: 'cubic-bezier(.5, 0, .9, .4)' },
+          { transform: 'rotate(200deg) scale(.9)', opacity: 1, offset: 0.45, easing: 'linear' },
+          { transform: 'rotate(620deg) scale(.08)', opacity: 0 },
+        ],
+        { duration: T.wheel, fill: 'forwards' },
+      );
+      return;
+    }
     if (sweep.reason !== 'allPassed') {
       root.animate(
         [
@@ -129,7 +135,7 @@ export function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Prop
   }
 
   return (
-    <div className={`pile${sweep ? ` sweeping ${sweep.reason === 'allPassed' ? 'won' : 'cut'}` : ''}`}>
+    <div className={`pile${sweep ? ` sweeping ${sweep.reason === 'allPassed' ? 'won' : sweep.reason === 'wheelStop' ? 'spun' : 'cut'}` : ''}`}>
       <div className="pile-stack" key={trickId} ref={stack}>
         {trick.map((play, index) => {
           const under = index < trick.length - 1;
@@ -157,10 +163,11 @@ export function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Prop
           );
         })}
       </div>
-      {sweep && sweep.reason !== 'allPassed' && <i className="cut-line" key={sweep.key} aria-hidden />}
+      {sweep && sweep.reason === 'wheelStop' && <i className="wheel-wipe" key={sweep.key} aria-hidden />}
+      {sweep && sweep.reason !== 'allPassed' && sweep.reason !== 'wheelStop' && <i className="cut-line" key={sweep.key} aria-hidden />}
       <div className="pile-by" key={top.key}>
-        <b>{describe(top)}</b>
-        <span>von {top.by === you ? 'dir' : nameOf(top.by)}</span>
+        <b>{setLabel(top.cards)}</b>
+        <span className="by">{top.by === you ? en.byYou : nameOf(top.by)}</span>
       </div>
     </div>
   );

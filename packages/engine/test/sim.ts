@@ -1,4 +1,13 @@
-import { applyAction, chooseBotAction, createMatch, standings, startNextRound, type BotLevel, type Rng } from '../src/index';
+import {
+  applyAction,
+  chooseBotAction,
+  createMatch,
+  standings,
+  startNextRound,
+  type BotLevel,
+  type Rng,
+  type Rules,
+} from '../src/index';
 
 export function seeded(seed: number): Rng {
   let a = seed >>> 0;
@@ -12,9 +21,14 @@ export function seeded(seed: number): Rng {
 }
 
 /** Plays one whole match between bots and returns the final standing (best first). */
-export function playMatch(levels: Record<string, BotLevel>, seed: number, rounds = 3): string[] {
+export function playMatch(
+  levels: Record<string, BotLevel>,
+  seed: number,
+  rounds = 3,
+  rules: Partial<Rules> = {},
+): string[] {
   const rng = seeded(seed);
-  let state = createMatch({ players: Object.keys(levels), rules: { rounds } }, rng);
+  let state = createMatch({ players: Object.keys(levels), rules: { rounds, ...rules } }, rng);
   for (let step = 0; step < 5000; step++) {
     if (state.phase === 'matchEnd') return standings(state);
     if (state.phase === 'roundEnd') {

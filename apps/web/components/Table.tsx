@@ -2,41 +2,46 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { JOKER_RANK, analyzeSet, beats, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
-import { tierFor, type BotLevel, type Mode, type Rounds, type Stake, type Visibility } from '@tycoon/protocol';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { JOKER_RANK, analyzeSet, beats, isWheel, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
+import { tierFor, type BotLevel, type Emote, type Mode, type Rounds, type Stake, type Visibility } from '@tycoon/protocol';
 import { HTTP_SERVER, chips } from '../lib/config';
 import { CardMotifs, CardView } from './CardView';
-import { playableIds } from './hints';
+import { EMOTE_LABEL, Emotes } from './Emotes';
+import { nextSuggestion, playableIds, suggestGives, suggestPlays, unseenByRank } from './hints';
 import { angleOf, prefersReducedMotion, type Origin } from './motion';
 import { RankBadge, Stars } from './parts';
 import { Pile } from './Pile';
 import { NameGate, Rejected, Room } from './Room';
 import { Seat } from './Seat';
+import { en } from './strings';
+import { LogSheet, RoundInfo } from './Sheets';
 import { initSound, isMuted, playSfx, setMuted } from './sound';
+import { Tracker } from './Tracker';
 import { useStage, type StageHooks } from './useStage';
 import { useTable, type TableState } from './useTable';
 
 const TITLE_LABEL: Record<Title, string> = {
-  tycoon: 'Tycoon',
-  rich: 'Reich',
-  commoner: 'Bürger',
-  poor: 'Arm',
-  beggar: 'Bettler',
+  tycoon: en.titleTycoon,
+  rich: en.titleRich,
+  commoner: en.titleCommoner,
+  poor: en.titlePoor,
+  beggar: en.titleBeggar,
 };
 
 const ERROR_TEXT: Record<string, string> = {
-  tooWeak: 'Zu schwach für den Stapel',
-  wrongCount: 'Falsche Anzahl Karten',
-  invalidSet: 'Keine gültige Kombination',
-  notYourTurn: 'Du bist nicht dran',
-  cannotPassOnLead: 'Du eröffnest, Passen geht nicht',
-  cardNotInHand: 'Karte nicht auf der Hand',
-  wrongPhase: 'Gerade nicht möglich',
-  nothingToGive: 'Du musst nichts abgeben',
-  badMessage: 'Ungültige Anfrage',
-  notHost: 'Das kann nur der Host',
-  chipsUnavailable: 'Chips konnten nicht gebucht werden',
+  tooWeak: en.errTooWeak,
+  wrongCount: en.errWrongCount,
+  invalidSet: en.errInvalidSet,
+  notYourTurn: en.errNotYourTurn,
+  cannotPassOnLead: en.errCannotPassOnLead,
+  cardNotInHand: en.errCardNotInHand,
+  wrongPhase: en.errWrongPhase,
+  nothingToGive: en.errNothingToGive,
+  badMessage: en.errBadMessage,
+  notHost: en.errNotHost,
+  chipsUnavailable: en.errChipsUnavailable,
+  wheelNotTradable: en.wheelLocked,
 };
 
 function useNow(active: boolean): number {
@@ -52,10 +57,49 @@ function useNow(active: boolean): number {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
+/** After a click with the pointer the button lets go of the focus, so Enter keeps meaning "play". Keyboard users keep it. */
+const unfocus = (event: MouseEvent<HTMLElement>) => {
+  if (event.detail > 0) event.currentTarget.blur();
+};
+
 /** Title a finishing place earns this round, e.g. first out of four is the tycoon. */
 function titleForPlace(place: number, players: number): Title {
   const order = Array.from({ length: players }, (_, i) => (i === place - 1 ? 'x' : `#${i}`));
   return titlesFor(order)['x']!;
+}
+
+/** How long a reaction stays on screen. */
+const EMOTE_SHOW_MS = 2500;
+/** A turn lasts this long; the dial is full at this much time left. */
+const TURN_MS = 30_000;
+
+/** Round stopwatch: the ring drains with the time left, the seconds stand inside. */
+function Dial({ seconds, fraction, mine }: { seconds: number | null; fraction: number; mine: boolean }) {
+  const low = seconds !== null && seconds <= 10;
+  return (
+    <div
+      className={`dial${seconds === null ? ' idle' : ''}${low ? ' low' : ''}${mine ? ' mine' : ''}`}
+      role="timer"
+      aria-label={seconds === null ? en.clockOff : en.clockLeft(seconds)}
+    >
+      <svg viewBox="0 0 52 56" aria-hidden>
+        <path className="d-crown" d="M22 1h8v5h-8zM40.5 9.5l3.5 3.5-3 3-3.5-3.5z" />
+        <circle className="d-face" cx="26" cy="31" r="21" />
+        <circle className="d-track" cx="26" cy="31" r="21" />
+        <circle
+          className="d-ring"
+          cx="26"
+          cy="31"
+          r="21"
+          pathLength={100}
+          strokeDasharray="100"
+          strokeDashoffset={100 - Math.max(0, Math.min(1, fraction)) * 100}
+          transform="rotate(-90 26 31)"
+        />
+      </svg>
+      <b>{seconds ?? ''}</b>
+    </div>
+  );
 }
 
 const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3: ['left', 'mid', 'right'] };
@@ -63,9 +107,17 @@ const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3
 export function Table(props: { tableId: string; visibility: Visibility; stake: Stake; mode?: Mode; rounds?: Rounds; level?: BotLevel }) {
   const { tableId, visibility, stake, mode, rounds, level } = props;
   const create = useMemo(() => ({ visibility, stake, mode, rounds, level }), [visibility, stake, mode, rounds, level]);
-  const { state, lobby, connection, needsName, rejected, error, send, rejoin, leave } = useTable(tableId, create);
+  const { state, lobby, connection, needsName, rejected, error, emote, send, rejoin, leave } = useTable(tableId, create);
   const router = useRouter();
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [emotesOpen, setEmotesOpen] = useState(false);
+  /** Reactions on screen right now, per player. */
+  const [said, setSaid] = useState<Record<PlayerId, { key: number; emote: Emote }>>({});
+  /** Changes when the pass button should draw attention ("you can only pass"). */
+  const [passNudge, setPassNudge] = useState(0);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   /** Straight to another public table at this stake. */
   const nextQuick = useMemo(
@@ -95,7 +147,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const [muted, setMutedState] = useState(false);
   const now = useNow(!!(state?.deadline ?? lobby?.deadline));
   /** Latest keyboard actions; the listener itself is installed once. */
-  const keys = useRef<{ enter?: () => void; pass?: () => void; clear?: () => void }>({});
+  const keys = useRef<{ enter?: () => void; pass?: () => void; clear?: () => void; tip?: () => void; close?: () => boolean }>({});
 
   const root = useRef<HTMLElement>(null);
   /** Where just-played cards start their flight; filled right before the screen changes, read by the pile. */
@@ -193,8 +245,11 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         if (!event.repeat) keys.current.enter();
       } else if (event.key === 'p' || event.key === 'P') {
         if (!event.repeat) keys.current.pass?.();
+      } else if (event.key === 't' || event.key === 'T') {
+        if (!event.repeat) keys.current.tip?.();
       } else if (event.key === 'Escape') {
-        keys.current.clear?.();
+        // Sheets close first; only then the selection goes.
+        if (!keys.current.close?.()) keys.current.clear?.();
       } else if (onCard && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         const slot = target!.closest('.slot');
         const next = event.key === 'ArrowLeft' ? slot?.previousElementSibling : slot?.nextElementSibling;
@@ -209,21 +264,62 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const flash = useMemo(
+    () => (text: string) => {
+      setToast(text);
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToast(null), 2200);
+    },
+    [],
+  );
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   useEffect(() => {
-    if (!error) return;
-    setToast(ERROR_TEXT[error.code] ?? error.code);
-    const timer = setTimeout(() => setToast(null), 2200);
-    return () => clearTimeout(timer);
-  }, [error]);
+    if (error) flash(ERROR_TEXT[error.code] ?? error.code);
+  }, [error, flash]);
 
-  if (!state) keys.current = {};
+  // A reaction shows at its sender for a moment.
+  useEffect(() => {
+    if (!emote) return;
+    const { key, from } = emote;
+    setSaid((prev) => ({ ...prev, [from]: { key, emote: emote.emote } }));
+    playSfx('emote');
+    const timer = setTimeout(
+      () =>
+        setSaid((prev) => {
+          if (prev[from]?.key !== key) return prev;
+          const next = { ...prev };
+          delete next[from];
+          return next;
+        }),
+      EMOTE_SHOW_MS,
+    );
+    // Not cleared on the next reaction: every bubble ends on its own.
+    void timer;
+  }, [emote]);
+
+  useEffect(() => {
+    if (!passNudge) return;
+    const timer = setTimeout(() => setPassNudge(0), 1300);
+    return () => clearTimeout(timer);
+  }, [passNudge]);
+
+  /** Closes whatever lies on top; false when nothing was open. */
+  const closeTop = (): boolean => {
+    if (emotesOpen) setEmotesOpen(false);
+    else if (confirmLeave) setConfirmLeave(false);
+    else if (infoOpen) setInfoOpen(false);
+    else if (logOpen) setLogOpen(false);
+    else return false;
+    return true;
+  };
+  if (!state) keys.current = { close: closeTop };
   if (needsName) return <NameGate onDone={rejoin} />;
   if (rejected) return <Rejected reason={rejected} onRetry={rejoin} />;
   if (lobby) return <Room lobby={lobby} now={now} send={send} chipsError={error?.code === 'chipsUnavailable'} />;
   if (!state || !shown) {
     return (
       <main className="stage center">
-        <p className="status">{connection === 'closed' ? 'Keine Verbindung zum Tisch. Neuer Versuch …' : 'Verbinde mit dem Tisch …'}</p>
+        <p className="status">{connection === 'closed' ? en.reconnecting : en.connecting}</p>
       </main>
     );
   }
@@ -244,22 +340,47 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
 
   const myTurn = view.phase === 'play' && view.turn === you;
   const chosen = view.hand.filter((c) => selected.includes(c.id));
-  const set = analyzeSet(chosen);
-  const canPlay = myTurn && !!set && (!view.pile || beats(chosen, view.pile, view.revolution, view.rules));
+  // The Wheel goes alone and on anything; everything else is a set that has to beat the pile.
+  const wheelPlay = chosen.length === 1 && isWheel(chosen[0]!);
+  const set = chosen.some(isWheel) ? null : analyzeSet(chosen);
+  const canPlay = myTurn && (wheelPlay || (!!set && (!view.pile || beats(chosen, view.pile, view.revolution, view.rules))));
   const canPass = myTurn && !!view.pile;
   const give = view.phase === 'exchange' ? view.yourGive : null;
   const canGive = !!give && chosen.length === give.count;
 
   // Hints: what cannot beat the pile is dimmed, what pairs up with the selection is marked.
   const playable = myTurn && view.pile ? playableIds(view.hand, view.pile, view.revolution, view.rules) : null;
-  const chosenRanks = new Set(chosen.filter((c) => c.rank !== JOKER_RANK).map((c) => c.rank));
+  const chosenRanks = new Set(chosen.filter((c) => c.rank !== JOKER_RANK && !isWheel(c)).map((c) => c.rank));
   const mateRank = !give && chosenRanks.size === 1 ? [...chosenRanks][0]! : null;
 
+  const wheelIds = view.hand.filter(isWheel).map((c) => c.id);
   const toggle = (id: string) =>
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelected((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      // The Wheel is played alone: picking it drops the rest, picking anything else drops it.
+      if (wheelIds.includes(id)) return [id];
+      return [...prev.filter((x) => !wheelIds.includes(x)), id];
+    });
 
   const secondsLeft = deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
-  const showTimer = secondsLeft !== null && (myTurn || !!give);
+  // The dial runs for whoever the table is waiting for; it is yours when you are the one.
+  const clockOn = secondsLeft !== null && (view.phase === 'play' || view.phase === 'exchange');
+  const clockMine = myTurn || !!give;
+
+  // Tipp: lift a good legal play; pressing again walks through the alternatives.
+  const canTip = (myTurn || !!give) && !me.place && !me.bankrupt;
+  const tip = () => {
+    if (give) {
+      const next = nextSuggestion(suggestGives(view.hand, give.count, view.rules), selected);
+      if (next) setSelected(next.map((c) => c.id));
+      return;
+    }
+    const next = nextSuggestion(suggestPlays(view), selected);
+    if (next) return setSelected(next.map((c) => c.id));
+    setSelected([]);
+    flash(wheelIds.length ? en.keepWheel : en.onlyPass);
+    setPassNudge((n) => n + 1);
+  };
 
   const play = () => send({ type: 'play', cardIds: selected });
   const giveCards = () => send({ type: 'give', cardIds: selected });
@@ -267,18 +388,22 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   // The result panel waits until the last card has landed.
   const overlayOpen = (seen.phase === 'roundEnd' || seen.phase === 'matchEnd') && !stage.busy && !!seen.placement;
   keys.current = overlayOpen
-    ? {}
+    ? { close: closeTop }
     : {
         enter: give ? (canGive ? giveCards : undefined) : canPlay ? play : undefined,
         pass: canPass ? pass : undefined,
         clear: () => setSelected([]),
+        tip: canTip ? tip : undefined,
+        close: closeTop,
       };
 
   // The overlap itself is computed in CSS from the real width (container units);
   // phones in portrait wrap the hand into two rows of `--half` cards.
   const count = seen.hand.length;
   const half = count > 7 ? Math.ceil(count / 2) : count;
-  const lowTime = secondsLeft !== null && secondsLeft <= 10;
+  const unseen = unseenByRank(seen);
+  const sayOf = (id: PlayerId) => (said[id] ? { key: said[id]!.key, text: EMOTE_LABEL[said[id]!.emote] } : null);
+  const mySay = sayOf(you);
 
   const toggleMute = () => {
     const next = !muted;
@@ -289,13 +414,11 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
 
   let prompt: string;
   if (view.phase === 'exchange') {
-    prompt = give
-      ? `Gib ${give.count} ${give.count === 1 ? 'Karte' : 'Karten'} an ${nameOf(give.to)}`
-      : `Kartentausch – warte auf ${view.waitingForGives.map(nameOf).join(', ')}`;
+    prompt = give ? en.giveCards(give.count, nameOf(give.to)) : en.waitingFor(view.waitingForGives.map(nameOf).join(', '));
   } else if (myTurn) {
-    prompt = view.pile ? 'Du bist dran' : 'Du eröffnest';
+    prompt = view.pile ? en.yourTurn : en.youLead;
   } else if (view.turn) {
-    prompt = me.place ? `Du bist fertig · ${nameOf(view.turn)} ist dran` : `${nameOf(view.turn)} ist dran`;
+    prompt = en.turnOf(nameOf(view.turn));
   } else {
     prompt = '';
   }
@@ -304,7 +427,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const rankOf = (place: number | null) =>
     place ? { place, label: TITLE_LABEL[titleForPlace(place, seats.length)] } : null;
   const myRank = rankOf(meSeen.place);
-  const idle = seen.phase === 'play' ? 'Neuer Stich' : seen.phase === 'exchange' ? 'Kartentausch' : '';
+  const idle = seen.phase === 'play' ? en.newTrick : seen.phase === 'exchange' ? en.exchange : '';
 
   return (
     <main
@@ -314,7 +437,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
       <CardMotifs />
       <p className="sr-only" aria-live="polite">
         {stage.note ? `${stage.note}. ` : ''}
-        {view.revolution ? 'Revolution aktiv. ' : ''}
+        {view.revolution ? `${en.noteRevolutionOn} ` : ''}
         {prompt}
       </p>
 
@@ -322,21 +445,32 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         <Link href="/" className="logo small">
           Tycoon
         </Link>
+        <button
+          type="button"
+          className={`chip round${infoOpen ? ' on' : ''}`}
+          onClick={() => setInfoOpen((open) => !open)}
+          aria-haspopup="dialog"
+          aria-expanded={infoOpen}
+          title={en.roundInfo}
+        >
+          {en.round(view.round, view.rules.rounds)}
+          <i className="caret" aria-hidden />
+        </button>
+        {unseen && <Tracker counts={unseen} revolution={stage.revolution} />}
         <div className="chips">
-          {tableMode === 'solo' ? <span className="chip">Solo</span> : <span className="chip">Einsatz {chips(state.stake)}</span>}
-          <span className="chip">Runde {view.round}/{view.rules.rounds}</span>
-          {stage.revolution && <span className="chip hot">Revolution</span>}
-          {connection !== 'open' && <span className="chip hot">Verbindung weg …</span>}
+          <span className="chip stake-chip">{tableMode === 'solo' ? en.solo : en.stake(chips(state.stake))}</span>
+          {stage.revolution && <span className="chip hot">{en.revolution}</span>}
+          {connection !== 'open' && <span className="chip hot">{en.connectionLost}</span>}
           <button type="button" className="chip leave" onClick={() => setConfirmLeave(true)}>
-            Verlassen
+            {en.leave}
           </button>
           <button
             type="button"
             className={`chip sound${muted ? ' off' : ''}`}
             onClick={toggleMute}
             aria-pressed={!muted}
-            aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-            title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+            aria-label={muted ? en.soundOn : en.soundOff}
+            title={muted ? en.soundOn : en.soundOff}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
               <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
@@ -359,7 +493,9 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
               id={seat.id}
               pos={positions[i] ?? 'mid'}
               name={seat.name}
-              title={p.title ? TITLE_LABEL[p.title] : 'Neu'}
+              bot={seat.bot}
+              emote={sayOf(seat.id)}
+              title={p.title ? TITLE_LABEL[p.title] : en.titleNone}
               score={p.score}
               cardCount={p.cardCount}
               active={seen.phase === 'play' && seen.turn === seat.id}
@@ -386,72 +522,102 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           <div className={`me-plate${meSeen.cardCount === 1 && !myRank ? ' last' : ''}${myTurn ? ' active' : ''}`}>
             {stage.revolution && (
               <div className="rev-note">
-                <b>Revolution</b> Stärke umgekehrt
+                <b>{en.revolution}</b> {en.revNote}
               </div>
             )}
             <div className="plate">
-              <span className="title-badge">{me.title ? TITLE_LABEL[me.title] : 'Neu am Tisch'}</span>
+              <span className="title-badge">{me.title ? TITLE_LABEL[me.title] : en.titleNoneMe}</span>
               {meSeen.bankrupt ? (
-                <span className="rank-badge hot">Bankrott</span>
+                <span className="rank-badge hot">{en.bankrupt}</span>
               ) : myRank ? (
                 <span className="rank-badge">
                   <b>{myRank.place}.</b> {myRank.label}
                 </span>
               ) : (
-                <span className="left" aria-label={`${meSeen.cardCount} Karten`}>
-                  <span className="k">Karten</span>
+                <span className="left" aria-label={en.cardsLeft(meSeen.cardCount)}>
+                  <span className="k">{en.cards}</span>
                   <b className="n" key={meSeen.cardCount}>
                     {meSeen.cardCount}
                   </b>
                 </span>
               )}
-              <span className="score">{me.score} P.</span>
+              <span className="score">{en.points(me.score)}</span>
             </div>
-            {stage.passed.includes(you) && !myRank && <span className="bubble">Passt</span>}
+            {stage.passed.includes(you) && !myRank && !mySay && <span className="bubble">{en.passed}</span>}
+            {mySay && (
+              <span className="say" key={mySay.key}>
+                {mySay.text}
+              </span>
+            )}
           </div>
 
           <div className="cue">
             <span className={`prompt${myTurn || give ? ' go' : ''}`} key={myTurn || give ? 'go' : 'wait'}>
               {prompt}
             </span>
-            {showTimer && (
-              <div className={`timer${lowTime ? ' low' : ''}`} role="timer" aria-label={`Noch ${secondsLeft} Sekunden`}>
-                <span className="track">
-                  <i style={{ width: `${Math.max(0, Math.min(100, ((deadline! - now) / 30000) * 100))}%` }} />
-                </span>
-                <b>{secondsLeft}s</b>
-              </div>
-            )}
+            <div className="actions cluster">
+              {!give && (
+                <button
+                  className={`btn ghost${passNudge ? ' nudge' : ''}`}
+                  key={passNudge ? `nudge${passNudge}` : 'pass'}
+                  disabled={!canPass}
+                  onClick={pass}
+                  aria-keyshortcuts="P"
+                  title={en.keyPass}
+                >
+                  {en.pass}
+                </button>
+              )}
+              <Dial seconds={clockOn ? secondsLeft : null} fraction={clockOn ? (deadline! - now) / TURN_MS : 0} mine={clockMine} />
+              <button className="btn ghost tip" disabled={!canTip} onClick={(event) => (unfocus(event), tip())} aria-keyshortcuts="T" title={en.keyHint}>
+                {en.hint}
+              </button>
+              {give ? (
+                <button className="btn primary" disabled={!canGive} onClick={giveCards} aria-keyshortcuts="Enter" title={en.keyEnter}>
+                  {en.give}
+                </button>
+              ) : (
+                <button className="btn primary" disabled={!canPlay} onClick={play} aria-keyshortcuts="Enter" title={en.keyEnter}>
+                  {en.play}
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="actions">
-            {give ? (
-              <button className="btn primary" disabled={!canGive} onClick={giveCards} aria-keyshortcuts="Enter" title="Enter">
-                Abgeben
-              </button>
-            ) : (
-              <>
-                <button className="btn ghost" disabled={!canPass} onClick={pass} aria-keyshortcuts="P" title="Taste P">
-                  Passen
-                </button>
-                <button className="btn primary" disabled={!canPlay} onClick={play} aria-keyshortcuts="Enter" title="Enter">
-                  Legen
-                </button>
-              </>
-            )}
+          <div className="side">
             <ul className="hints" aria-hidden>
               <li>
-                <kbd>Enter</kbd> {give ? 'Abgeben' : 'Legen'}
+                <kbd>Enter</kbd> {give ? en.give : en.play}
               </li>
               {!give && (
                 <li>
-                  <kbd>P</kbd> Passen
+                  <kbd>P</kbd> {en.pass}
                 </li>
               )}
               <li>
-                <kbd>Esc</kbd> Auswahl weg
+                <kbd>T</kbd> {en.hint}
+              </li>
+              <li>
+                <kbd>Esc</kbd> {en.keyClear}
               </li>
             </ul>
+            <div className="tools">
+              <Emotes open={emotesOpen} onOpen={setEmotesOpen} onSend={(kind) => send({ type: 'emote', emote: kind })} />
+              <button
+                type="button"
+                className={`tool log-btn${logOpen ? ' on' : ''}`}
+                onClick={(event) => (unfocus(event), setLogOpen((open) => !open))}
+                aria-expanded={logOpen}
+                aria-haspopup="dialog"
+                aria-label={en.logTitle}
+                title={en.logTitle}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+                  <path d="M5 6h2M10 6h9M5 12h2M10 12h9M5 18h2M10 18h6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+                </svg>
+                <span className="tool-label">{en.log}</span>
+              </button>
+            </div>
           </div>
           {toast && (
             <div className="toast" role="alert">
@@ -473,12 +639,13 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
                   selected={selected.includes(c.id)}
                   dim={!!playable && !playable.has(c.id)}
                   mate={mateRank !== null && c.rank === mateRank}
-                  onClick={me.place || me.bankrupt ? undefined : () => toggle(c.id)}
+                  locked={!!give && isWheel(c)}
+                  onClick={me.place || me.bankrupt || (give && isWheel(c)) ? undefined : () => toggle(c.id)}
                 />
               </div>
             ))}
             {seen.hand.length === 0 && seen.phase === 'play' && (
-              <p className="status">{meSeen.bankrupt ? 'Bankrott – du setzt diese Runde aus.' : 'Du hast alle Karten gespielt.'}</p>
+              <p className="status">{meSeen.bankrupt ? en.handBankrupt : en.handEmpty}</p>
             )}
           </div>
         </div>
@@ -488,8 +655,8 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         <div className={`rev-beat ${stage.beat.active ? 'on' : 'off'}`} key={stage.beat.key} aria-hidden>
           <div className="rev-wipe" />
           <div className="rev-band">
-            <span>{stage.beat.active ? 'Revolution' : 'Konter-Revolution'}</span>
-            <small>{stage.beat.active ? 'Stärke umgekehrt · 3 schlägt 2' : 'Alles wieder beim Alten'}</small>
+            <span>{stage.beat.active ? en.beatRevolution : en.beatCounter}</span>
+            <small>{stage.beat.active ? en.beatRevolutionSub : en.beatCounterSub}</small>
           </div>
         </div>
       )}
@@ -508,17 +675,32 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         />
       )}
 
+      {logOpen && (
+        <LogSheet
+          entries={stage.log}
+          round={seen.round}
+          you={you}
+          nameOf={nameOf}
+          titleOfPlace={(place) => TITLE_LABEL[titleForPlace(place, seats.length)]}
+          onClose={() => setLogOpen(false)}
+        />
+      )}
+      {infoOpen && <RoundInfo state={shown} mode={tableMode} titleLabel={TITLE_LABEL} onClose={() => setInfoOpen(false)} />}
+
       {confirmLeave && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="leave-title">
           <div className="panel leave-panel">
-            <h2 id="leave-title">Spiel verlassen?</h2>
+            <h2 id="leave-title">{en.leaveTitle}</h2>
             <p>
-              Ein Bot spielt deinen Platz zu Ende. Dein Einsatz bleibt im Topf und das Ergebnis wird trotzdem
-              gebucht. Über die Startseite kommst du zurück, solange das Match läuft.
+              {en.leaveBody1}
+              <br />
+              {tableMode === 'solo' ? '' : en.leaveBody2}
+              {tableMode === 'solo' ? '' : <br />}
+              {en.leaveBody3}
             </p>
             <div className="actions">
               <button className="btn ghost" onClick={() => setConfirmLeave(false)} autoFocus>
-                Weiterspielen
+                {en.leaveStay}
               </button>
               <button
                 className="btn primary"
@@ -527,7 +709,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
                   router.push('/');
                 }}
               >
-                Verlassen
+                {en.leave}
               </button>
             </div>
           </div>
@@ -561,14 +743,15 @@ function Results(props: {
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
       <div className="panel">
-        <h2 id="result-title">{matchOver ? 'Endstand' : `Runde ${view.round} vorbei`}</h2>
+        <h2 id="result-title">{matchOver ? en.finalScore : en.roundOver(view.round)}</h2>
         <ol className="ranking">
           {order.map((id, i) => (
             <li key={id} className={id === view.you ? 'you' : ''}>
               <span className="place">{i + 1}</span>
-              <span className="name">{nameOf(id)}{id === view.you ? ' (du)' : ''}</span>
+              <span className="name">{nameOf(id)}</span>
+              {id === view.you && <span className="tag me-tag">{en.you}</span>}
               {!matchOver && <span className="tag">{TITLE_LABEL[titles[id]!]}</span>}
-              <span className="points">{score(id)} P.</span>
+              <span className="points">{en.points(score(id))}</span>
               {matchOver && !solo && state.net && id in state.net && (
                 <span className={`net${state.net[id]! < 0 ? ' minus' : ''}`}>
                   {state.net[id]! > 0 ? '+' : ''}
@@ -586,11 +769,11 @@ function Results(props: {
                 <b>{ratedTier.name}</b>
                 <Stars rating={rated.after} />
               </span>
-              <span className="rated-bar" role="img" aria-label={ratedTier.next ? `Noch ${ratedTier.next - rated.after} Punkte bis zum nächsten Stern` : 'Höchster Rang erreicht'}>
+              <span className="rated-bar" role="img" aria-label={ratedTier.next ? en.ratedToNext(ratedTier.next - rated.after) : en.ratedTopReached}>
                 <i style={{ width: `${ratedTier.next ? Math.max(4, Math.min(100, ((rated.after - ratedTier.floor) / (ratedTier.next - ratedTier.floor)) * 100)) : 100}%` }} />
               </span>
               <span className="rated-next">
-                {chips(rated.after)} Punkte{ratedTier.next ? ` · nächster Stern bei ${chips(ratedTier.next)}` : ' · höchster Rang'}
+                <b>{en.ratedPoints(chips(rated.after))}</b> {ratedTier.next ? en.ratedNext(chips(ratedTier.next)) : en.ratedTop}
               </span>
             </div>
             <span className={`rated-delta${ratedDelta < 0 ? ' minus' : ''}`}>
@@ -602,29 +785,30 @@ function Results(props: {
         {matchOver ? (
           <div className="actions">
             <Link href="/" className="btn ghost">
-              Zur Startseite
+              {en.toStart}
             </Link>
             {onQuick && (
               <button className="btn ghost" onClick={onQuick}>
-                Neues Match suchen
+                {en.findMatch}
               </button>
             )}
             {solo ? (
               <button className="btn primary" onClick={onRematch}>
-                Nochmal
+                {en.again}
               </button>
             ) : isHost ? (
               <button className="btn primary" onClick={onRematch}>
-                Zurück in den Raum
+                {en.backToRoom}
               </button>
             ) : (
-              <span className="waiting">Der Host öffnet den Raum wieder</span>
+              <span className="waiting">{en.hostReopens}</span>
             )}
           </div>
         ) : (
           <div className="actions">
             <button className="btn primary" onClick={onNext} autoFocus>
-              Nächste Runde{secondsLeft !== null ? ` (${secondsLeft})` : ''}
+              {en.nextRound}
+              {secondsLeft !== null ? ` (${secondsLeft})` : ''}
             </button>
           </div>
         )}

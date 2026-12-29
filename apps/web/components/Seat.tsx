@@ -1,63 +1,88 @@
 import type { CSSProperties } from 'react';
+import { Art } from './Art';
+import type { ArtSlot } from './art-slots';
+import { en } from './strings';
 
 interface Props {
   id: string;
-  /** left | mid | right: where the plate sits in the row, which decides where call-outs point. */
+  /** left | mid | right: where the segment sits in the row, which decides where call-outs point. */
   pos: string;
   name: string;
+  bot: boolean;
   title: string;
   score: number;
   cardCount: number;
   active: boolean;
   connected: boolean;
   passed: boolean;
-  /** Finished this round: "1. Tycoon". */
+  /** Finished this round: place and title. */
   rank: { place: number; label: string } | null;
   bankrupt: boolean;
+  /** Reaction this player just sent. */
+  emote: { key: number; text: string } | null;
 }
 
 const MAX_BACKS = 15;
+const BOT_SLOTS: Record<string, ArtSlot> = { Mika: 'bot-mika', Juno: 'bot-juno', Raban: 'bot-raban' };
 
-/** Status plate of an opponent: who, which title, how many cards are left. Cards fly out of its fan. */
+/**
+ * An opponent's stage: a slanted segment of the top row with the portrait standing on its bottom edge,
+ * and the status plate (who, title, cards left) laid over its upper corner. Cards fly out of the plate's fan.
+ */
 export function Seat(props: Props) {
-  const { id, pos, name, title, score, cardCount, active, connected, passed, rank, bankrupt } = props;
+  const { id, pos, name, bot, title, score, cardCount, active, connected, passed, rank, bankrupt, emote } = props;
   const out = !!rank || bankrupt;
   const last = !out && cardCount === 1;
   const backs = Math.min(cardCount, MAX_BACKS);
   const state = `${active ? ' active' : ''}${last ? ' last' : ''}${out ? ' done' : ''}${connected ? '' : ' off'}`;
+  const slot = (bot ? BOT_SLOTS[name] : undefined) ?? 'avatar-default';
   return (
     <div className={`seat pos-${pos}${state}`} data-seat={id}>
-      {active && <span className="turn-flag">Am Zug</span>}
-      <div className="who">
-        <div className="name">{name}</div>
-        <div className="meta">
-          <span className="role">{title}</span>
-          <span className="pts">{score} P.</span>
-          {!connected && <span className="away">weg</span>}
+      <div className="seg" aria-hidden>
+        <div className="seg-in">
+          <div className="seg-pic">
+            <Art slot={slot} size="tile" fill glyph={Array.from(name.trim())[0]?.toUpperCase() ?? '?'} />
+          </div>
         </div>
       </div>
-      {bankrupt ? (
-        <div className="rank-badge hot">Bankrott</div>
-      ) : rank ? (
-        <div className="rank-badge" key="rank">
-          <b>{rank.place}.</b> {rank.label}
+      <div className="cap">
+        {active && <span className="turn-flag">{en.onTurn}</span>}
+        <div className="who">
+          <div className="name">{name}</div>
+          <div className="meta">
+            <span className="role">{title}</span>
+            <span className="pts">{en.points(score)}</span>
+            {!connected && <span className="away">{en.away}</span>}
+          </div>
         </div>
-      ) : (
-        <div className="left" aria-label={`${cardCount} Karten`}>
-          <span className="k">{last ? 'Letzte' : 'Karten'}</span>
-          <b className="n" key={cardCount}>
-            {cardCount}
-          </b>
-        </div>
+        {bankrupt ? (
+          <div className="rank-badge hot">{en.bankrupt}</div>
+        ) : rank ? (
+          <div className="rank-badge" key="rank">
+            <b>{rank.place}.</b> {rank.label}
+          </div>
+        ) : (
+          <div className="left" aria-label={en.cardsLeft(cardCount)}>
+            <span className="k">{last ? en.lastCard : en.cards}</span>
+            <b className="n" key={cardCount}>
+              {cardCount}
+            </b>
+          </div>
+        )}
+        {!out && (
+          <div className="fan" style={{ '--c': backs } as CSSProperties} aria-hidden>
+            {Array.from({ length: backs }, (_, k) => (
+              <i key={k} className="mini" style={{ '--k': k } as CSSProperties} />
+            ))}
+          </div>
+        )}
+      </div>
+      {passed && !out && <span className="bubble">{en.passed}</span>}
+      {emote && (
+        <span className="say" key={emote.key}>
+          {emote.text}
+        </span>
       )}
-      {!out && (
-        <div className="fan" style={{ '--c': backs } as CSSProperties} aria-hidden>
-          {Array.from({ length: backs }, (_, k) => (
-            <i key={k} className="mini" style={{ '--k': k } as CSSProperties} />
-          ))}
-        </div>
-      )}
-      {passed && !out && <span className="bubble">Passt</span>}
     </div>
   );
 }

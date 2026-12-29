@@ -1,15 +1,18 @@
 import type { CSSProperties } from 'react';
-import { JOKER_RANK, rankLabel, type Card } from '@tycoon/engine';
+import { JOKER_RANK, WHEEL_RANK, rankLabel, type Card } from '@tycoon/engine';
+import { ART_AVAILABLE } from './art-manifest';
+import { en } from './strings';
 
 const SUIT_GLYPH = { S: '♠', H: '♥', D: '♦', C: '♣' } as const;
 
 /** Tarot figure per rank. Placeholder line art until the generated illustrations exist. */
 const FACES: Record<number, { motif: string; name: string; numeral: string }> = {
-  11: { motif: 'm-jack', name: 'Der Magier', numeral: 'I' },
-  12: { motif: 'm-queen', name: 'Die Herrscherin', numeral: 'III' },
-  13: { motif: 'm-king', name: 'Der Herrscher', numeral: 'IV' },
-  14: { motif: 'm-ace', name: 'Der Stern', numeral: 'XVII' },
-  [JOKER_RANK]: { motif: 'm-fool', name: 'Der Narr', numeral: '0' },
+  11: { motif: 'm-jack', name: en.faceJack, numeral: 'I' },
+  12: { motif: 'm-queen', name: en.faceQueen, numeral: 'III' },
+  13: { motif: 'm-king', name: en.faceKing, numeral: 'IV' },
+  14: { motif: 'm-ace', name: en.faceAce, numeral: 'XVII' },
+  [JOKER_RANK]: { motif: 'm-fool', name: en.faceJoker, numeral: '0' },
+  [WHEEL_RANK]: { motif: 'm-wheel', name: en.faceWheel, numeral: 'X' },
 };
 
 interface Props {
@@ -23,29 +26,38 @@ interface Props {
   dim?: boolean;
   /** Same rank as the current selection. */
   mate?: boolean;
+  /** Cannot be chosen right now (the Wheel during the exchange). */
+  locked?: boolean;
 }
 
-export function CardView({ card, scale, selected, onClick, tilt, dim, mate }: Props) {
+export function CardView({ card, scale, selected, onClick, tilt, dim, mate, locked }: Props) {
   const joker = card.rank === JOKER_RANK;
+  const wheel = card.rank === WHEEL_RANK;
   const red = card.suit === 'H' || card.suit === 'D';
   const face = FACES[card.rank];
   const glyph = card.suit ? SUIT_GLYPH[card.suit] : '';
   const pips = card.rank === 15 ? 2 : card.rank;
-  const label = joker ? 'Joker' : `${rankLabel(card.rank)}${glyph}`;
+  // The figure's name is not printed on the card; it lives on in the accessible label and the tooltip.
+  const label = wheel ? face!.name : joker ? `${en.joker}, ${face!.name}` : face ? `${rankLabel(card.rank)}${glyph}, ${face.name}` : `${rankLabel(card.rank)}${glyph}`;
+  const index = wheel ? 'W' : joker ? '✦' : rankLabel(card.rank);
+  const sub = wheel ? 'X' : joker ? 'JK' : glyph;
 
   const body = (
-    <div className={`card${red ? ' red' : ''}`}>
+    <div className={`card${red ? ' red' : ''}${wheel ? ' wheel' : ''}`}>
       <div className="frame" />
       {face && <div className="num">{face.numeral}</div>}
       <div className="idx">
-        {joker ? '✦' : rankLabel(card.rank)}
-        <span>{joker ? 'JK' : glyph}</span>
+        {index}
+        <span>{sub}</span>
       </div>
       <div className="idx br" aria-hidden>
-        {joker ? '✦' : rankLabel(card.rank)}
-        <span>{joker ? 'JK' : glyph}</span>
+        {index}
+        <span>{sub}</span>
       </div>
-      {face ? (
+      {wheel && ART_AVAILABLE.includes('card-wheel') ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="art" src="/art/card-wheel.webp" alt="" decoding="async" />
+      ) : face ? (
         <svg className="art" viewBox="0 0 140 170" aria-hidden>
           <use href={`#${face.motif}`} />
         </svg>
@@ -56,7 +68,6 @@ export function CardView({ card, scale, selected, onClick, tilt, dim, mate }: Pr
           ))}
         </div>
       )}
-      {face && <div className="name">{face.name}</div>}
     </div>
   );
 
@@ -65,13 +76,13 @@ export function CardView({ card, scale, selected, onClick, tilt, dim, mate }: Pr
     ...(scale !== undefined && { '--s': scale }),
     ...(tilt !== undefined && { '--r': `${tilt}deg` }),
   } as CSSProperties;
-  const className = `card-wrap${selected ? ' selected' : ''}${dim ? ' cant' : ''}${mate && !selected ? ' mate' : ''}`;
+  const className = `card-wrap${selected ? ' selected' : ''}${dim ? ' cant' : ''}${mate && !selected ? ' mate' : ''}${locked ? ' locked' : ''}`;
   return onClick ? (
-    <button type="button" className={className} style={style} onClick={onClick} aria-label={label} aria-pressed={!!selected} data-card={card.id}>
+    <button type="button" className={className} style={style} onClick={onClick} aria-label={label} title={face?.name} aria-pressed={!!selected} data-card={card.id}>
       {body}
     </button>
   ) : (
-    <div className={className} style={style} aria-label={label} data-card={card.id}>
+    <div className={className} style={style} aria-label={locked ? `${label}. ${en.wheelLocked}` : label} title={locked ? en.wheelLocked : face?.name} data-card={card.id}>
       {body}
     </div>
   );
@@ -134,6 +145,16 @@ const MOTIFS = `
   <path class="ink thin" d="M70 34 V98"/>
   <path class="ink" d="M24 40 q10 -12 20 0 q10 12 20 0" transform="translate(-10 4)"/>
   <path class="ink thin" d="M104 30 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4 z M22 110 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 l7 -3 z"/>
+</g>
+<g id="m-wheel">
+  <circle class="fv" cx="76" cy="90" r="50"/>
+  <circle class="ink" cx="70" cy="85" r="50"/>
+  <circle class="ink" cx="70" cy="85" r="38"/>
+  <path class="ink" d="M70 47 V123 M32 85 H108 M43 58 L97 112 M97 58 L43 112"/>
+  <circle class="fy" cx="70" cy="85" r="11"/>
+  <circle class="ink" cx="70" cy="85" r="11"/>
+  <path class="ink thin" d="M70 22 l5 9 h-10 z M70 148 l5 -9 h-10 z M7 85 l9 5 v-10 z M133 85 l-9 5 v-10 z"/>
+  <path class="ink thin" d="M18 28 l8 6 M122 28 l-8 6 M18 142 l8 -6 M122 142 l-8 -6"/>
 </g>
 <g id="m-ace">
   <circle class="fv" cx="76" cy="90" r="44"/>

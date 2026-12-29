@@ -70,7 +70,7 @@ class Client {
 
 const table = () => `T${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
 
-/** Plays whatever is necessary for this client: lowest single when leading, pass otherwise. */
+/** Plays whatever is necessary for this client: first card of the hand when leading (a Wheel if held), pass otherwise. */
 function autoplay(c: Client) {
   let handled = 0;
   return () => {
@@ -80,7 +80,11 @@ function autoplay(c: Client) {
     if (!s) return;
     const v = s.view;
     if (v.phase === 'roundEnd') c.send({ type: 'next' });
-    else if (v.phase === 'exchange' && v.yourGive) c.send({ type: 'give', cardIds: v.hand.slice(0, v.yourGive.count).map((x) => x.id) });
+    else if (v.phase === 'exchange' && v.yourGive) {
+      // Wheels (rank 17) sit first in the hand and cannot be given away.
+      const tradable = v.hand.filter((x) => x.rank !== 17);
+      c.send({ type: 'give', cardIds: tradable.slice(0, v.yourGive.count).map((x) => x.id) });
+    }
     else if (v.phase === 'play' && v.turn === v.you) c.send(v.pile ? { type: 'pass' } : { type: 'play', cardIds: [v.hand[0]!.id] });
   };
 }
@@ -208,6 +212,11 @@ describe.skipIf(!SERVER)('table server', () => {
     expect(first.view.rules.rounds).toBe(1);
     expect(first.seats.filter((s) => s.bot)).toHaveLength(3);
     expect(first.view.deckCounts[16]).toBe(2);
+    // Two Wheels by default: 56 cards, 14 each, at most one Wheel per hand.
+    expect(first.view.rules.wheels).toBe(2);
+    expect(first.view.deckCounts[17]).toBe(2);
+    expect(first.view.players.map((p) => p.cardCount)).toEqual([14, 14, 14, 14]);
+    expect(first.view.hand.filter((c) => c.rank === 17).length).toBeLessThanOrEqual(1);
 
     const other = await Client.join('solo-0002', id, '&mode=solo');
     await other.until((c) => c.closeCode !== null);

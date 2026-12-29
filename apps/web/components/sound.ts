@@ -3,7 +3,7 @@
  * Stays silent until the first user gesture and never throws when audio is unavailable.
  */
 
-export type Sfx = 'card' | 'pass' | 'turn' | 'revolution' | 'eightStop' | 'sweep' | 'deal' | 'roundEnd' | 'win' | 'lose';
+export type Sfx = 'card' | 'pass' | 'turn' | 'revolution' | 'eightStop' | 'sweep' | 'deal' | 'roundEnd' | 'win' | 'lose' | 'emote' | 'wheel';
 
 const STORAGE_KEY = 'tycoon.muted';
 const MASTER = 0.22;
@@ -157,6 +157,17 @@ const RECIPES: Record<Sfx, (audio: AudioContext, out: AudioNode, t: number) => v
   win: (a, o, t) => {
     [523, 659, 784, 1047].forEach((freq, i) => tone(a, o, t, { at: i * 0.12, freq, dur: i === 3 ? 0.5 : 0.16, gain: 0.32 }));
     tone(a, o, t, { at: 0.36, freq: 523, dur: 0.5, type: 'sine', gain: 0.2 });
+  },
+  // A soft pop for a reaction.
+  emote: (a, o, t) => {
+    tone(a, o, t, { freq: 520, to: 780, dur: 0.07, type: 'sine', gain: 0.22 });
+    tone(a, o, t, { at: 0.06, freq: 980, dur: 0.09, type: 'sine', gain: 0.14 });
+  },
+  // The Wheel: a quick ratchet that winds up and stops dead.
+  wheel: (a, o, t) => {
+    for (let i = 0; i < 6; i++) noise(a, o, t + i * 0.045, 0.03, 1800 + i * 260, 0.5);
+    tone(a, o, t, { freq: 180, to: 720, dur: 0.3, type: 'triangle', gain: 0.2 });
+    tone(a, o, t, { at: 0.32, freq: 150, to: 60, dur: 0.22, type: 'sine', gain: 0.5 });
   },
   lose: (a, o, t) => {
     [392, 349, 294, 220].forEach((freq, i) => tone(a, o, t, { at: i * 0.16, freq, dur: i === 3 ? 0.5 : 0.2, type: 'sine', gain: 0.32 }));

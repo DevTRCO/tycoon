@@ -33,6 +33,7 @@ export const ART_SLOTS = {
   'bot-mika': square('Porträt Bot Mika'),
   'bot-juno': square('Porträt Bot Juno'),
   'bot-raban': square('Porträt Bot Raban'),
+  'card-wheel': { w: 420, h: 510, content: 'Card motif: The Wheel', alpha: true },
   'deck-back-1': cardArt('Kartenrücken: Auge'),
   'deck-back-2': cardArt('Kartenrücken: Raute'),
   'deck-back-3': cardArt('Kartenrücken: Lorbeer'),

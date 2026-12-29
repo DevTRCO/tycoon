@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerId } from '@tycoon/engine';
-import type { BotLevel, ClientMessage, Mode, RejectReason, Rounds, ServerMessage, Stake, Visibility } from '@tycoon/protocol';
+import type { BotLevel, ClientMessage, Emote, Mode, RejectReason, Rounds, ServerMessage, Stake, Visibility } from '@tycoon/protocol';
+import { EMOTES } from '@tycoon/protocol';
 import { WS_SERVER } from '../lib/config';
 
 export type TableState = Extract<ServerMessage, { type: 'state' }>;
@@ -65,6 +66,8 @@ export function useTable(tableId: string, create: CreateParams) {
   const [passed, setPassed] = useState<PlayerId[]>([]);
   const [events, setEvents] = useState<{ key: number; list: GameEvent[] }>({ key: 0, list: [] });
   const [error, setError] = useState<{ key: number; code: string } | null>(null);
+  /** Latest reaction somebody sent; `key` changes with every one. */
+  const [emote, setEmote] = useState<{ key: number; from: PlayerId; emote: Emote } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const socket = useRef<WebSocket | null>(null);
   const left = useRef(false);
@@ -105,8 +108,17 @@ export function useTable(tableId: string, create: CreateParams) {
       socket.current = ws;
       ws.onopen = () => setConnection('open');
       ws.onmessage = (message) => {
-        const msg = JSON.parse(String(message.data)) as ServerMessage;
-        if (msg.type === 'error') {
+        let msg: ServerMessage;
+        try {
+          msg = JSON.parse(String(message.data)) as ServerMessage;
+        } catch {
+          return;
+        }
+        // Message types this client does not know (a newer server) are ignored, never treated as a state.
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'emote') {
+          if (typeof msg.from === 'string' && (EMOTES as readonly string[]).includes(msg.emote)) setEmote({ key: ++counter, from: msg.from, emote: msg.emote });
+        } else if (msg.type === 'error') {
           setError({ key: ++counter, code: msg.code });
         } else if (msg.type === 'rejected') {
           if (msg.reason === 'badTicket') return; // The ticket expired; reconnecting fetches a new one.
@@ -158,5 +170,5 @@ export function useTable(tableId: string, create: CreateParams) {
     setAttempt((n) => n + 1);
   }, []);
 
-  return { state, lobby, connection, needsName, rejected, passed, events, error, send, rejoin, leave };
+  return { state, lobby, connection, needsName, rejected, passed, events, error, emote, send, rejoin, leave };
 }

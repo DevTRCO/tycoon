@@ -95,13 +95,106 @@ describe('bot levels', () => {
   });
 });
 
+describe('bots and the Wheel', () => {
+  it.each(['easy', 'normal', 'hard'] as BotLevel[])('%s bots finish 300 seeded matches with Wheels in play', (level) => {
+    for (let seed = 1000; seed < 1300; seed++) {
+      expect(playMatch({ a: level, b: level, c: level, d: level }, seed)).toHaveLength(4);
+    }
+  }, 60_000);
+
+  it.each(['easy', 'normal', 'hard'] as BotLevel[])('%s bots still play the game without Wheels', (level) => {
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(playMatch({ a: level, b: level, c: level, d: level }, seed, 3, { wheels: 0 })).toHaveLength(4);
+    }
+  });
+
+  it('the easy bot throws the Wheel away at the first chance', () => {
+    const state = table({ a: ['W1', 'H5', 'D5', 'C9', 'HK'], b: ['H4', 'H6', 'H7'], c: ['C4', 'C6', 'C7'] });
+    expect(chooseBotAction(state, 'a', 'easy')).toEqual({ type: 'play', player: 'a', cardIds: ['W1'] });
+  });
+
+  it('normal and hard keep the Wheel while it buys nothing', () => {
+    const lead = table({
+      a: ['W1', 'H5', 'D5', 'C9', 'HK', 'D3', 'C7', 'SJ'],
+      b: ['H4', 'H6', 'H7', 'HQ', 'S9'],
+      c: ['C4', 'C6', 'D7', 'CQ', 'S10'],
+    });
+    const answer = { ...lead, pile: { cards: [card('C2')], count: 1, rank: 15, by: 'b' }, seen: ['C2'] };
+    for (const level of ['normal', 'hard'] as BotLevel[]) {
+      expect(chooseBotAction(lead, 'a', level)).not.toEqual({ type: 'play', player: 'a', cardIds: ['W1'] });
+      // A 2 from somebody with plenty of cards left is not worth the Wheel.
+      expect(chooseBotAction(answer, 'a', level)).toEqual({ type: 'pass', player: 'a' });
+    }
+  });
+
+  it('normal and hard take the lead with the Wheel to go out with their last set', () => {
+    const hands = { a: ['W1', 'H5', 'D5'], b: ['H4', 'H6', 'H7', 'HQ'], c: ['C4', 'C6', 'D7', 'CQ'] };
+    const lead = table(hands);
+    const answer = table(hands, { pile: { cards: [card('CA')], count: 1, rank: 14, by: 'b' }, seen: ['CA'] });
+    for (const level of ['normal', 'hard'] as BotLevel[]) {
+      for (const state of [lead, answer]) {
+        const first = chooseBotAction(state, 'a', level)!;
+        expect(first).toEqual({ type: 'play', player: 'a', cardIds: ['W1'] });
+        const after = applyAction(state, first);
+        if (!after.ok) throw new Error(after.error);
+        expect(after.state.turn).toBe('a');
+        // The Wheel was not left over as the last card: the pair ends the round for a.
+        expect(chooseBotAction(after.state, 'a', level)).toEqual({ type: 'play', player: 'a', cardIds: ['D5', 'H5'] });
+      }
+    }
+  });
+
+  it('the Wheel stops an opponent who is about to go out', () => {
+    // b played a joker and holds two cards; a cannot beat it.
+    const state = table(
+      { a: ['W1', 'H5', 'D6', 'C9', 'HK', 'D4', 'C7'], b: ['H4', 'H6'], c: ['C4', 'C6', 'D7', 'CQ', 'S10'] },
+      { pile: { cards: [card('JK1')], count: 1, rank: 16, by: 'b' }, seen: ['JK1'] },
+    );
+    for (const level of ['normal', 'hard'] as BotLevel[]) {
+      expect(chooseBotAction(state, 'a', level)).toEqual({ type: 'play', player: 'a', cardIds: ['W1'] });
+    }
+    // The hard bot already reacts when the owner is down to three cards.
+    const three = { ...state, hands: { ...state.hands, b: ['H4', 'H6', 'S6'].map(card) } };
+    expect(chooseBotAction(three, 'a', 'hard')).toEqual({ type: 'play', player: 'a', cardIds: ['W1'] });
+    expect(chooseBotAction(three, 'a', 'normal')).toEqual({ type: 'pass', player: 'a' });
+  });
+
+  it('the hard bot counts the Wheel as a lead when it plans its way out', () => {
+    // Twos and jokers are gone: the ace wins its trick, the Wheel then brings the lead back for the 4.
+    const state = table(
+      { a: ['W1', 'SA', 'H4', 'D6'], b: ['H5', 'H7', 'H9', 'HJ', 'S9'], c: ['C5', 'C7', 'C9', 'CJ', 'D9'] },
+      {
+        pile: { cards: [card('CK')], count: 1, rank: 13, by: 'b' },
+        seen: ['JK1', 'JK2', 'H2', 'D2', 'C2', 'S2', 'HA', 'DA', 'CA', 'CK'],
+      },
+    );
+    expect(chooseBotAction(state, 'a', 'hard')).toEqual({ type: 'play', player: 'a', cardIds: ['SA'] });
+  });
+
+  it('never offers a Wheel in the exchange', () => {
+    for (const level of ['easy', 'normal', 'hard'] as BotLevel[]) {
+      const state = table(
+        { a: ['W1', 'H3', 'D4', 'C9', 'HK'], b: ['H4', 'H6', 'H7'], c: ['C4', 'C6', 'C7'] },
+        { phase: 'exchange', turn: null, round: 2, prevPlacement: ['a', 'b', 'c'], pendingGives: [{ from: 'a', to: 'c', count: 2 }] },
+      );
+      const action = chooseBotAction(state, 'a', level)!;
+      expect(action.type).toBe('give');
+      expect(action.type === 'give' && action.cardIds).not.toContain('W1');
+      expect(applyAction(state, action).ok).toBe(true);
+    }
+  });
+});
+
 describe('card tracker', () => {
   it('lists the deck per rank for the rules in force', () => {
     const counts = deckCounts(DEFAULT_RULES);
     for (let rank = 3; rank <= 15; rank++) expect(counts[rank]).toBe(4);
     expect(counts[16]).toBe(2);
     expect(deckCounts({ ...DEFAULT_RULES, jokers: 0 })[16]).toBe(0);
-    expect(Object.keys(counts)).toHaveLength(14);
+    // 13 ranks, the jokers and the Wheels.
+    expect(counts[17]).toBe(2);
+    expect(deckCounts({ ...DEFAULT_RULES, wheels: 0 })[17]).toBe(0);
+    expect(Object.keys(counts)).toHaveLength(15);
   });
 
   it('counts the cards played face-up, jokers as jokers, for every viewer alike', () => {

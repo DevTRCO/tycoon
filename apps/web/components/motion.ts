@@ -1,4 +1,7 @@
-import type { Card, PlayerId } from '@tycoon/engine';
+import type { Card, PlayerId, TrickEndReason } from '@tycoon/engine';
+
+/** How a trick ended on screen. */
+export type SweepReason = TrickEndReason;
 
 /** Presentation timings in ms. The stage waits on these, the pile animates with them. */
 export const T = {
@@ -12,6 +15,8 @@ export const T = {
   /** 8-stop and spade three: short hold, sharp cut. */
   cutHold: 170,
   cut: 250,
+  /** The Wheel: the heap is spun off the table. */
+  wheel: 460,
   /** Revolution beat; the palette flips at half time. */
   beat: 900,
   /** Pause before the round overlay opens over the last card. */

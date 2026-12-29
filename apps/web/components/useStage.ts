@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { Card, GameEvent, PlayerId, TrickEndReason } from '@tycoon/engine';
-import { MAX_TRICK_PLAYS, T, prefersReducedMotion, type TrickPlay } from './motion';
+import type { Card, GameEvent, PlayerId } from '@tycoon/engine';
+import { MAX_TRICK_PLAYS, T, prefersReducedMotion, type SweepReason, type TrickPlay } from './motion';
 import { playSfx } from './sound';
+import { en } from './strings';
 import type { TableState } from './useTable';
 
 /**
@@ -24,7 +25,7 @@ export interface Stage {
   passed: PlayerId[];
   /** Palette on screen; flips in the middle of the revolution beat. */
   revolution: boolean;
-  sweep: { key: number; reason: TrickEndReason; lead: PlayerId } | null;
+  sweep: { key: number; reason: SweepReason; lead: PlayerId } | null;
   beat: { key: number; active: boolean } | null;
   banner: { key: number; text: string; kind: 'plate' | 'cut' } | null;
   /** Latest event in words, for screen readers. */
@@ -33,6 +34,50 @@ export interface Stage {
   dealKey: number;
   /** True while a step is still being shown. */
   busy: boolean;
+  /** What happened in the round on screen, oldest first; starts over with every round. */
+  log: LogEntry[];
+}
+
+/** One line of the play log of the current round. */
+export type LogEntry = { key: number } & (
+  | { kind: 'play'; by: PlayerId; cards: Card[] }
+  | { kind: 'pass'; by: PlayerId }
+  | { kind: 'trick'; reason: SweepReason; lead: PlayerId }
+  | { kind: 'revolution'; active: boolean }
+  | { kind: 'finished'; by: PlayerId; place: number }
+  | { kind: 'bankrupt'; by: PlayerId }
+  | { kind: 'gave'; from: PlayerId; to: PlayerId; count: number }
+  | { kind: 'start'; lead: PlayerId }
+  | { kind: 'roundEnd' }
+);
+
+const LOG_MAX = 240;
+
+function logEntry(event: GameEvent, key: number): LogEntry | null {
+  switch (event.type) {
+    case 'played':
+      return { key, kind: 'play', by: event.player, cards: event.cards };
+    case 'passed':
+      return { key, kind: 'pass', by: event.player };
+    case 'trickCleared':
+      return { key, kind: 'trick', reason: event.reason, lead: event.lead };
+    case 'revolution':
+      return { key, kind: 'revolution', active: event.active };
+    case 'finished':
+      return { key, kind: 'finished', by: event.player, place: event.place };
+    case 'bankrupt':
+      return { key, kind: 'bankrupt', by: event.player };
+    case 'gave':
+      return { key, kind: 'gave', from: event.from, to: event.to, count: event.count };
+    case 'playStarted':
+      return { key, kind: 'start', lead: event.lead };
+    case 'roundEnded':
+      return { key, kind: 'roundEnd' };
+    case 'wheelStop':
+      return { key, kind: 'trick', reason: 'wheelStop', lead: event.player };
+    default:
+      return null;
+  }
 }
 
 export interface StageHooks {
@@ -53,6 +98,7 @@ const EMPTY: Stage = {
   note: '',
   dealKey: 0,
   busy: false,
+  log: [],
 };
 
 type Item = { at: number; msg: TableState } | { at: number; fx: (alive: () => boolean) => Promise<void> };
@@ -105,17 +151,18 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
     };
 
     /** Trick end: hold the pile, sweep it to whoever leads next, open the next trick. */
-    const sweep = async (reason: TrickEndReason, lead: PlayerId, alive: () => boolean) => {
+    const sweep = async (reason: SweepReason, lead: PlayerId, alive: () => boolean) => {
       const reduce = prefersReducedMotion();
       const sharp = reason !== 'allPassed';
+      const wheel = reason === 'wheelStop';
       if (!hurry.current && ref.current.trick.length) {
-        if (sharp) say(reason === 'eightStop' ? '8-Stop!' : 'Pik 3 schlägt Joker!', 'cut', 700);
+        if (sharp) say(wheel ? en.callWheel : reason === 'eightStop' ? en.callEightStop : en.callSpadeThree, 'cut', 700);
         await wait(sharp ? T.cutHold : T.hold);
         if (!alive()) return;
         if (!hurry.current) {
           commit({ sweep: { key: ++counter.current, reason, lead } });
-          playSfx(sharp ? 'eightStop' : 'sweep');
-          await wait(reduce ? 170 : sharp ? T.cut : T.sweep);
+          playSfx(wheel ? 'wheel' : sharp ? 'eightStop' : 'sweep');
+          await wait(reduce ? 170 : wheel ? T.wheel : sharp ? T.cut : T.sweep);
           if (!alive()) return;
         }
       }
@@ -125,7 +172,7 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
     /** Revolution: a band wipes across the table, the palette flips underneath it. */
     const beat = async (active: boolean, alive: () => boolean) => {
       if (hurry.current) return commit({ revolution: active, beat: null });
-      commit({ beat: { key: ++counter.current, active }, note: active ? 'Revolution!' : 'Konter-Revolution!' });
+      commit({ beat: { key: ++counter.current, active }, note: active ? en.noteRevolution : en.noteCounter });
       playSfx('revolution');
       await wait(T.beat / 2);
       if (!alive()) return;
@@ -157,6 +204,7 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
       const played = find('played');
       const passedEvent = find('passed');
       const cleared = find('trickCleared');
+      const wheelStop = find('wheelStop');
       const revolution = find('revolution');
       const started = find('playStarted');
       const bankrupt = find('bankrupt');
@@ -180,6 +228,18 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         }
       }
 
+      // A rematch starts at round 1 again, so the round number alone does not tell a new round.
+      const before = prev.shown?.view.phase;
+      const restarted = (before === 'roundEnd' || before === 'matchEnd') && view.phase !== before;
+      let log = newRound || restarted ? [] : prev.log;
+      if (msg.events.length) {
+        // The trick end that follows a Wheel names it as the reason, so the Wheel's own event adds nothing.
+        const fresh = msg.events
+          .map((event) => (event.type === 'wheelStop' && cleared ? null : logEntry(event, ++counter.current)))
+          .filter((entry): entry is LogEntry => !!entry);
+        log = [...log, ...fresh].slice(-LOG_MAX);
+      }
+
       hooks.current.capture?.(played && !fast ? { player: played.player, cards: played.cards } : null);
 
       if (played) {
@@ -190,9 +250,13 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         passed = [...passed.filter((p) => p !== passedEvent.player), passedEvent.player];
       }
       const note = played
-        ? `${played.player === you ? 'Du legst' : `${nameOf(played.player)} legt`} ${played.cards.length} ${played.cards.length === 1 ? 'Karte' : 'Karten'}`
+        ? played.player === you
+          ? en.notePlayYou(played.cards.length)
+          : en.notePlay(nameOf(played.player), played.cards.length)
         : passedEvent
-          ? `${passedEvent.player === you ? 'Du passt' : `${nameOf(passedEvent.player)} passt`}`
+          ? passedEvent.player === you
+            ? en.notePassYou
+            : en.notePass(nameOf(passedEvent.player))
           : prev.note;
       commit({
         shown: msg,
@@ -201,6 +265,7 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         trickId,
         dealKey,
         note,
+        log,
         busy: true,
         sweep: null,
         // Without a revolution event the flag only changes when a new round resets it.
@@ -211,17 +276,21 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         if (!fast) await land(alive);
         if (!alive()) return;
         for (const event of finished) {
-          if (event.player === you) say(`Fertig · Platz ${event.place}`, 'plate', 1300);
-          else commit({ note: `${nameOf(event.player)} ist fertig · Platz ${event.place}` });
+          if (event.player === you) say(en.callOut(event.place), 'plate', 1300);
+          else commit({ note: en.noteOut(nameOf(event.player), event.place) });
         }
-        if (bankrupt) say(`${bankrupt.player === you ? 'Du bist' : `${nameOf(bankrupt.player)} ist`} bankrott!`, 'plate', 1500);
+        if (bankrupt) say(bankrupt.player === you ? en.callBankruptYou : en.callBankrupt(nameOf(bankrupt.player)), 'plate', 1500);
         if (revolution) await beat(revolution.active, alive);
         if (!alive()) return;
       } else if (passedEvent && !fast) {
         playSfx('pass');
       }
 
-      if (cleared) {
+      if (wheelStop && !cleared) {
+        // The round ended on a Wheel: no new trick, but the card still gets its cut.
+        await sweep('wheelStop', wheelStop.player, alive);
+        if (!alive()) return;
+      } else if (cleared) {
         await sweep(cleared.reason, cleared.lead, alive);
         if (!alive()) return;
       }
@@ -300,7 +369,7 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
       (window as unknown as { __tycoonDebug?: unknown }).__tycoonDebug = {
         stage: () => ref.current,
         revolution: (active = !ref.current.revolution) => push((alive) => beat(active, alive)),
-        sweep: (reason: TrickEndReason = 'allPassed', lead?: PlayerId) =>
+        sweep: (reason: SweepReason = 'allPassed', lead?: PlayerId) =>
           push((alive) => sweep(reason, lead ?? ref.current.shown?.view.you ?? '', alive)),
         /** Fake plays of `count` cards, one from each seat in turn. */
         plays: (n = 4, count = 1) => {

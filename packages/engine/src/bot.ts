@@ -1,5 +1,5 @@
-import { buildDeck, isJoker, strength } from './cards';
-import { legalPlays } from './engine';
+import { buildDeck, isJoker, isWheel, strength } from './cards';
+import { analyzeSet, legalPlays } from './engine';
 import { JOKER_RANK, type Action, type Card, type MatchState, type PlayerId, type Rng } from './types';
 
 export type BotLevel = 'easy' | 'normal' | 'hard';
@@ -27,19 +27,26 @@ export function chooseBotAction(
   }
 
   if (state.phase !== 'play' || state.turn !== player) return null;
-  const plays = legalPlays(state, player);
-  if (plays.length === 0) return { type: 'pass', player };
+  const legal = legalPlays(state, player);
+  if (legal.length === 0) return { type: 'pass', player };
+  // The Wheel is a decision of its own: the levels choose among the ordinary plays and
+  // say separately when the Wheel goes.
+  const wheel = legal.find((cards) => isWheel(cards[0]!)) ?? null;
+  const plays = legal.filter((cards) => cards !== wheel);
 
   const cards =
     level === 'easy'
-      ? easyPlay(state, player, plays, rng)
+      ? easyPlay(state, player, plays, wheel, rng)
       : level === 'hard'
-        ? hardPlay(state, player, plays)
-        : normalPlay(state, player, plays);
+        ? hardPlay(state, player, plays, wheel)
+        : normalPlay(state, player, plays, wheel);
   return cards ? { type: 'play', player, cardIds: cards.map((c) => c.id) } : { type: 'pass', player };
 }
 
-const lowest = (hand: Card[], count: number): Card[] => [...hand].sort((a, b) => a.rank - b.rank).slice(0, count);
+/** Wheels cannot be given away. */
+const tradable = (hand: Card[]): Card[] => hand.filter((c) => !isWheel(c));
+const lowest = (hand: Card[], count: number): Card[] =>
+  tradable(hand).sort((a, b) => a.rank - b.rank).slice(0, count);
 const rankOf = (cards: Card[]): number => cards.find((c) => !isJoker(c))?.rank ?? JOKER_RANK;
 const jokersIn = (cards: Card[]): number => cards.filter(isJoker).length;
 
@@ -54,10 +61,24 @@ function opponentCounts(state: MatchState, player: PlayerId): number[] {
 // ---------------------------------------------------------------------------
 // normal: the original heuristic
 
-function normalPlay(state: MatchState, player: PlayerId, plays: Card[][]): Card[] | null {
+function normalPlay(state: MatchState, player: PlayerId, plays: Card[][], wheel: Card[] | null): Card[] | null {
   const hand = state.hands[player] ?? [];
   const goingOut = plays.find((cards) => cards.length === hand.length);
   if (goingOut) return goingOut;
+
+  if (wheel) {
+    const own = tradable(hand);
+    // The Wheel and one last set: take the lead and go out with the next play.
+    if (own.length === 0 || analyzeSet(own)) return wheel;
+    if (state.pile) {
+      const ownerCards = state.hands[state.pile.by]?.length ?? 0;
+      const groups = new Set(own.filter((c) => !isJoker(c)).map((c) => c.rank)).size;
+      // Whoever holds the trick is about to go out, or two plays from the lead finish the hand.
+      const wanted = (ownerCards > 0 && ownerCards <= 2) || groups <= 2;
+      if (plays.length === 0) return wanted ? wheel : null;
+    }
+  }
+  if (plays.length === 0) return null;
 
   const rev = state.revolution;
   // Cheapest first: no jokers, weakest rank; when leading, shed as many cards as possible.
@@ -88,7 +109,9 @@ function whim(state: MatchState, player: PlayerId): number {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
-function easyPlay(state: MatchState, player: PlayerId, plays: Card[][], rng?: Rng): Card[] | null {
+function easyPlay(state: MatchState, player: PlayerId, plays: Card[][], wheel: Card[] | null, rng?: Rng): Card[] | null {
+  // No plan for the Wheel: out it goes at the first chance.
+  if (wheel) return wheel;
   const roll = rng ? rng() : whim(state, player);
   if (!state.pile) {
     // Leads one card at a time, weakest first, and tears its sets apart doing so.
@@ -156,7 +179,8 @@ function quality(cards: Card[], rev: boolean): number {
   return naturals.reduce((sum, c) => sum + (strength(c.rank, rev) - 3) / 12, 0) / naturals.length;
 }
 
-function hardGive(hand: Card[], count: number): Card[] {
+function hardGive(all: Card[], count: number): Card[] {
+  const hand = tradable(all);
   const { groups, jokers } = groupsOf(hand);
   const size = new Map(groups.map((g) => [g.rank, g.cards.length]));
   // The weakest lone cards go first; pairs and better stay together, as does the joker killer
@@ -166,10 +190,13 @@ function hardGive(hand: Card[], count: number): Card[] {
   return [...hand].sort((a, b) => keep(a) - keep(b) || a.rank - b.rank || a.id.localeCompare(b.id)).slice(0, count);
 }
 
-function hardPlay(state: MatchState, player: PlayerId, plays: Card[][]): Card[] | null {
-  const hand = state.hands[player] ?? [];
-  const goingOut = plays.find((cards) => cards.length === hand.length);
+function hardPlay(state: MatchState, player: PlayerId, plays: Card[][], wheel: Card[] | null): Card[] | null {
+  const full = state.hands[player] ?? [];
+  const goingOut = plays.find((cards) => cards.length === full.length);
   if (goingOut) return goingOut;
+  // Everything below plans with the ordinary cards; the Wheel is one guaranteed lead on top.
+  const hand = tradable(full);
+  if (wheel && (hand.length === 0 || analyzeSet(hand))) return wheel;
 
   const rev = state.revolution;
   const pile = state.pile;
@@ -204,12 +231,16 @@ function hardPlay(state: MatchState, player: PlayerId, plays: Card[][]): Card[] 
     const rest = without(cards);
     // No four of a kind may be left over: playing it would turn the order around again.
     if (groupsOf(rest).groups.some((g) => g.cards.length === 4)) return false;
-    return losers(rest, flipped) <= 1;
+    // The Wheel takes the lead back once, so it covers one more group that loses its trick.
+    return losers(rest, flipped) <= (wheel ? 2 : 1);
   };
 
   // A sure way out beats everything else.
   const sure = plays.filter(wins).sort((a, b) => b.length - a.length)[0];
   if (sure) return sure;
+  // The Wheel takes the lead and the rest of the hand cannot be stopped from there.
+  const noQuad = !groups.some((g) => g.cards.length === 4);
+  if (wheel && noQuad && losers(hand) <= 1) return wheel;
 
   const usesJoker = (cards: Card[]) => jokersIn(cards) > 0;
   const whole = (cards: Card[]) => !usesJoker(cards) && groupSize(rankOf(cards)) === cards.length;
@@ -258,6 +289,8 @@ function hardPlay(state: MatchState, player: PlayerId, plays: Card[][]): Card[] 
 
   const ownerCards = state.hands[pile.by]?.length ?? 0;
   const threat = minOpponent <= 2 || (ownerCards > 0 && ownerCards <= 3);
+  // Nothing in hand answers this pile and somebody is close to going out: break their control.
+  if (wheel && plays.length === 0) return threat ? wheel : null;
   const candidates = plays.filter((cards) => !flips(cards) || wantsFlip(cards) || threat);
   const isPremium = (cards: Card[]) => usesJoker(cards) || rankOf(cards) === topNatural;
   const cheap = candidates.filter((cards) => whole(cards) && !isPremium(cards)).sort(byPower);
