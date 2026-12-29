@@ -7,6 +7,8 @@ designed placeholder that names the slot and the size it needs.
 `ART_AVAILABLE` in `apps/web/components/art-manifest.ts`. Nothing else changes. The specs below mirror
 `apps/web/components/art-slots.ts`.
 
+Full brief with composition, weight limits and prompt frame: `docs/ART-BRIEF.md`.
+
 Style: ink black `#0d0b14`, one red `#e3122d`, paper `#f3efe6`, stone `#d6cdbd`; tarot-flavoured line art with
 flat spot fills, halftone dots, hard offset shadows (see `design/karten-v3.png`). No lettering inside the art.
 
