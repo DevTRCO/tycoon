@@ -5,6 +5,7 @@ import {
   DAILY_BONUS_INTERVAL_MS,
   REFILL_AMOUNT,
   START_CHIPS,
+  START_RATING,
   claimDailyBonus,
   ensureUser,
   getAccount,
@@ -68,10 +69,11 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
     }
 
     const chipsOf = async (id: string) => (await getAccount(db, id))!.chips;
-    const four = (matchId: string, ante = 100) => ({
+    const four = (matchId: string, ante = 100, mode: 'ranked' | 'friends' = 'friends') => ({
       matchId,
       tableId: 't1',
       ante,
+      mode,
       players: [
         { id: 'a', bot: false },
         { id: 'b', bot: false },
@@ -89,6 +91,7 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
           chips: START_CHIPS,
           matchesPlayed: 0,
           matchesWon: 0,
+          rating: START_RATING,
           nextBonusAt: null,
         });
         const second = await ensureUser(db, { id: 'a', name: 'Alice' }, T0 + 1000);
@@ -307,7 +310,7 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await startMatch(db, four('m1', 1_000));
         // pot 4000 -> 2200 / 1200 / 600 / 0
         const res = await settleMatch(db, { matchId: 'm1', standings: ['a', 'bot1', 'b', 'bot2'] });
-        expect(res).toEqual({ ok: true, net: { a: 1_200, b: -400 } });
+        expect(res).toEqual({ ok: true, net: { a: 1_200, b: -400 }, rating: null });
         expect(await getAccount(db, 'a', T0)).toMatchObject({
           chips: START_CHIPS + 1_200,
           matchesPlayed: 1,
@@ -330,7 +333,7 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await signup('a', 'b');
         await startMatch(db, four('m1'));
         const res = await settleMatch(db, { matchId: 'm1', standings: ['bot1', 'a', 'bot2', 'b'] });
-        expect(res).toEqual({ ok: true, net: { a: 20, b: -100 } });
+        expect(res).toEqual({ ok: true, net: { a: 20, b: -100 }, rating: null });
         expect(await getAccount(db, 'a', T0)).toMatchObject({ chips: START_CHIPS + 20, matchesWon: 0 });
         expect(await getAccount(db, 'b', T0)).toMatchObject({ chips: START_CHIPS - 100, matchesPlayed: 1 });
         await expectInvariant();
@@ -339,15 +342,16 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
       it('is zero-sum among humans without bots (3 and 5 players)', async () => {
         await signup('a', 'b', 'c', 'd', 'e');
         const three = ['a', 'b', 'c'].map((id) => ({ id, bot: false }));
-        await startMatch(db, { matchId: 'm3', tableId: 't', ante: 100, players: three });
+        await startMatch(db, { matchId: 'm3', tableId: 't', ante: 100, players: three, mode: 'friends' });
         expect(await settleMatch(db, { matchId: 'm3', standings: ['c', 'a', 'b'] })).toEqual({
           ok: true,
           net: { c: 95, a: 5, b: -100 },
+          rating: null,
         });
         const five = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, bot: false }));
-        await startMatch(db, { matchId: 'm5', tableId: 't', ante: 1_000, players: five });
+        await startMatch(db, { matchId: 'm5', tableId: 't', ante: 1_000, players: five, mode: 'friends' });
         const res = await settleMatch(db, { matchId: 'm5', standings: ['e', 'd', 'c', 'b', 'a'] });
-        expect(res).toEqual({ ok: true, net: { e: 1_500, d: 350, c: -250, b: -600, a: -1_000 } });
+        expect(res).toEqual({ ok: true, net: { e: 1_500, d: 350, c: -250, b: -600, a: -1_000 }, rating: null });
         const total = (await leaderboard(db, 10)).reduce((sum, u) => sum + u.chips, 0);
         expect(total).toBe(5 * START_CHIPS);
         await expectInvariant();
@@ -358,11 +362,12 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await startMatch(db, four('m1', 1_000));
         const input = { matchId: 'm1', standings: ['a', 'bot1', 'b', 'bot2'] };
         const results = await Promise.all(Array.from({ length: 5 }, () => settleMatch(db, input)));
-        for (const r of results) expect(r).toEqual({ ok: true, net: { a: 1_200, b: -400 } });
+        for (const r of results) expect(r).toEqual({ ok: true, net: { a: 1_200, b: -400 }, rating: null });
         // A repeat with different standings still reports the first settlement.
         expect(await settleMatch(db, { matchId: 'm1', standings: ['b', 'a', 'bot1', 'bot2'] })).toEqual({
           ok: true,
           net: { a: 1_200, b: -400 },
+          rating: null,
         });
         expect(await getAccount(db, 'a', T0)).toMatchObject({
           chips: START_CHIPS + 1_200,
@@ -395,6 +400,107 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         expect(m!.status).toBe('started');
         // Still settleable with correct standings.
         expect((await settleMatch(db, { matchId: 'm1', standings: ['a', 'b', 'bot1', 'bot2'] })).ok).toBe(true);
+      });
+    });
+
+    describe('rating', () => {
+      const ratingOf = async (id: string) => (await getAccount(db, id))!.rating;
+      const humans = (ids: string[], bots: string[]) => [
+        ...ids.map((id) => ({ id, bot: false })),
+        ...bots.map((id) => ({ id, bot: true })),
+      ];
+
+      it('starts every account at START_RATING', async () => {
+        await signup('a');
+        expect(START_RATING).toBe(1000);
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ rating: START_RATING });
+      });
+
+      it('moves ratings by place in a ranked match and reports before/after', async () => {
+        await signup('a', 'b', 'c', 'd');
+        await startMatch(db, { matchId: 'r1', tableId: 't', ante: 100, mode: 'ranked', players: humans(['a', 'b', 'c', 'd'], []) });
+        const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'r1'));
+        expect(m!.mode).toBe('ranked');
+        const res = await settleMatch(db, { matchId: 'r1', standings: ['c', 'a', 'd', 'b'] });
+        expect(res).toMatchObject({
+          ok: true,
+          rating: {
+            c: { before: 1000, after: 1030 },
+            a: { before: 1000, after: 1012 },
+            d: { before: 1000, after: 988 },
+            b: { before: 1000, after: 970 },
+          },
+        });
+        expect([await ratingOf('a'), await ratingOf('b'), await ratingOf('c'), await ratingOf('d')]).toEqual([1012, 970, 1030, 988]);
+        await expectInvariant();
+      });
+
+      it('counts half against bots only, and full with two humans at the table', async () => {
+        await signup('a', 'b');
+        await startMatch(db, { matchId: 'r1', tableId: 't', ante: 100, mode: 'ranked', players: humans(['a'], ['bot1', 'bot2', 'bot3']) });
+        expect(await settleMatch(db, { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'bot3'] })).toMatchObject({
+          rating: { a: { before: 1000, after: 1015 } },
+        });
+        await startMatch(db, { matchId: 'r2', tableId: 't', ante: 100, mode: 'ranked', players: humans(['a'], ['bot1', 'bot2', 'bot3']) });
+        expect(await settleMatch(db, { matchId: 'r2', standings: ['bot1', 'bot2', 'a', 'bot3'] })).toMatchObject({
+          rating: { a: { before: 1015, after: 1009 } },
+        });
+        await startMatch(db, four('r3', 100, 'ranked'));
+        expect(await settleMatch(db, { matchId: 'r3', standings: ['bot1', 'b', 'bot2', 'a'] })).toMatchObject({
+          rating: { a: { before: 1009, after: 979 }, b: { before: 1000, after: 1012 } },
+        });
+      });
+
+      it('defaults to ranked when no mode is given', async () => {
+        await signup('a');
+        await startMatch(db, { matchId: 'r1', tableId: 't', ante: 100, players: humans(['a'], ['bot1', 'bot2', 'bot3']) });
+        const res = await settleMatch(db, { matchId: 'r1', standings: ['bot1', 'bot2', 'bot3', 'a'] });
+        expect(res).toMatchObject({ rating: { a: { before: 1000, after: 985 } } });
+      });
+
+      it('leaves ratings alone in friends matches', async () => {
+        await signup('a', 'b');
+        await startMatch(db, four('f1', 100, 'friends'));
+        const [m] = await db.orm.select().from(matches).where(eq(matches.id, 'f1'));
+        expect(m!.mode).toBe('friends');
+        const res = await settleMatch(db, { matchId: 'f1', standings: ['a', 'bot1', 'bot2', 'b'] });
+        expect(res).toMatchObject({ ok: true, rating: null });
+        expect([await ratingOf('a'), await ratingOf('b')]).toEqual([1000, 1000]);
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ matchesPlayed: 1, matchesWon: 1 });
+      });
+
+      it('applies a settlement once, however often and however concurrently it is sent', async () => {
+        await signup('a', 'b');
+        await startMatch(db, four('r1', 100, 'ranked'));
+        const input = { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'b'] };
+        const expected = { a: { before: 1000, after: 1030 }, b: { before: 1000, after: 970 } };
+        const results = await Promise.all(Array.from({ length: 5 }, () => settleMatch(db, input)));
+        for (const r of results) expect(r).toMatchObject({ ok: true, rating: expected });
+        // Different standings on a repeat change nothing and report the first result.
+        expect(await settleMatch(db, { matchId: 'r1', standings: ['b', 'a', 'bot1', 'bot2'] })).toMatchObject({
+          ok: true,
+          net: { a: 120, b: -100 },
+          rating: expected,
+        });
+        expect([await ratingOf('a'), await ratingOf('b')]).toEqual([1030, 970]);
+      });
+
+      it('never drops below 0', async () => {
+        await signup('a', 'b');
+        await db.orm.update(users).set({ rating: 10 }).where(eq(users.id, 'b'));
+        await startMatch(db, four('r1', 100, 'ranked'));
+        const res = await settleMatch(db, { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'b'] });
+        expect(res).toMatchObject({ rating: { b: { before: 10, after: 0 } } });
+        expect(await ratingOf('b')).toBe(0);
+      });
+
+      it('does not move on refund, and rejects an unknown mode', async () => {
+        await signup('a', 'b');
+        await startMatch(db, four('r1', 100, 'ranked'));
+        await refundMatch(db, 'r1');
+        expect(await settleMatch(db, { matchId: 'r1', standings: ['a', 'bot1', 'bot2', 'b'] })).toEqual({ ok: false, error: 'refunded' });
+        expect([await ratingOf('a'), await ratingOf('b')]).toEqual([1000, 1000]);
+        await expect(startMatch(db, { ...four('r2'), mode: 'solo' as never })).rejects.toThrow(RangeError);
       });
     });
 
@@ -504,24 +610,30 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
     });
 
     describe('leaderboard', () => {
-      it('orders by chips, then wins, then age, and honours the limit', async () => {
+      it('orders by rating, then wins, then age, and honours the limit', async () => {
         await ensureUser(db, { id: 'old', name: 'Old' }, T0);
         await ensureUser(db, { id: 'new', name: 'New' }, T0 + 1000);
         await ensureUser(db, { id: 'rich', name: 'Rich' }, T0 + 2000);
-        await ensureUser(db, { id: 'poor', name: 'Poor' }, T0 + 3000);
+        await ensureUser(db, { id: 'star', name: 'Star' }, T0 + 3000);
+        await ensureUser(db, { id: 'winner', name: 'Winner' }, T0 + 4000);
+        // Chips no longer decide the order.
         await claimDailyBonus(db, 'rich', T0);
-        await setChips('poor', 10);
+        await db.orm.update(users).set({ rating: 1200 }).where(eq(users.id, 'star'));
+        await db.orm.update(users).set({ rating: 900 }).where(eq(users.id, 'old'));
+        await db.orm.update(users).set({ matchesWon: 2 }).where(eq(users.id, 'winner'));
 
         const board = await leaderboard(db);
-        expect(board.map((u) => u.id)).toEqual(['rich', 'old', 'new', 'poor']);
+        expect(board.map((u) => u.id)).toEqual(['star', 'winner', 'new', 'rich', 'old']);
         expect(board[0]).toEqual({
-          id: 'rich',
-          name: 'Rich',
-          chips: START_CHIPS + DAILY_BONUS,
+          id: 'star',
+          name: 'Star',
+          chips: START_CHIPS,
           matchesPlayed: 0,
           matchesWon: 0,
+          rating: 1200,
         });
-        expect((await leaderboard(db, 2)).map((u) => u.id)).toEqual(['rich', 'old']);
+        expect(board[3]).toMatchObject({ id: 'rich', chips: START_CHIPS + DAILY_BONUS, rating: 1000 });
+        expect((await leaderboard(db, 2)).map((u) => u.id)).toEqual(['star', 'winner']);
         expect(await leaderboard(db, 0)).toHaveLength(1);
       });
     });

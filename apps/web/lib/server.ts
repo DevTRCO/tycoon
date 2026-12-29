@@ -17,13 +17,12 @@ export function secret(): string {
   return value;
 }
 
-// One database handle per server process, also across dev hot reloads.
-const globals = globalThis as { __tycoonDb?: Promise<Db> };
+// One database handle per server process, also across dev hot reloads: createDb() caches
+// per target and brings a cached handle up to date when a new migration was added meanwhile.
 export function db(): Promise<Db> {
-  globals.__tycoonDb ??= process.env.DATABASE_URL
+  return process.env.DATABASE_URL
     ? createDb({ url: process.env.DATABASE_URL })
     : createDb({ pgliteDir: process.env.PGLITE_DIR ?? path.join(process.cwd(), '.data', 'pglite') });
-  return globals.__tycoonDb;
 }
 
 export async function readSession(request: NextRequest): Promise<SessionPayload | null> {

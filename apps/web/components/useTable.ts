@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerId } from '@tycoon/engine';
-import type { ClientMessage, RejectReason, ServerMessage, Stake, Visibility } from '@tycoon/protocol';
+import type { BotLevel, ClientMessage, Mode, RejectReason, Rounds, ServerMessage, Stake, Visibility } from '@tycoon/protocol';
 import { WS_SERVER } from '../lib/config';
 
 export type TableState = Extract<ServerMessage, { type: 'state' }>;
@@ -47,7 +47,16 @@ export function forgetActiveTable(id?: string): void {
   }
 }
 
-export function useTable(tableId: string, create: { visibility: Visibility; stake: Stake }) {
+/** What a table is created with when this player is the first one there. */
+export interface CreateParams {
+  visibility: Visibility;
+  stake: Stake;
+  mode?: Mode;
+  rounds?: Rounds;
+  level?: BotLevel;
+}
+
+export function useTable(tableId: string, create: CreateParams) {
   const [state, setState] = useState<TableState | null>(null);
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
@@ -59,7 +68,7 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
   const [attempt, setAttempt] = useState(0);
   const socket = useRef<WebSocket | null>(null);
   const left = useRef(false);
-  const { visibility, stake } = create;
+  const { visibility, stake, mode, rounds, level } = create;
 
   useEffect(() => {
     let disposed = false;
@@ -90,7 +99,8 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
       }
       if (disposed) return;
 
-      const url = `${WS_SERVER}/table/${encodeURIComponent(tableId)}?ticket=${ticket}&v=${visibility}&stake=${stake}`;
+      const extra = `${mode ? `&mode=${mode}` : ''}${rounds ? `&rounds=${rounds}` : ''}${level ? `&level=${level}` : ''}`;
+      const url = `${WS_SERVER}/table/${encodeURIComponent(tableId)}?ticket=${ticket}&v=${visibility}&stake=${stake}${extra}`;
       const ws = new WebSocket(url);
       socket.current = ws;
       ws.onopen = () => setConnection('open');
@@ -110,7 +120,7 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
           // No match here (any more): nothing to come back to.
           forgetActiveTable(tableId);
           setPassed([]);
-        } else {
+        } else if (msg.type === 'state') {
           setState(msg);
           setLobby(null);
           if (msg.view.phase === 'matchEnd') forgetActiveTable(tableId);
@@ -128,7 +138,7 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
       clearTimeout(retry);
       socket.current?.close();
     };
-  }, [tableId, visibility, stake, attempt]);
+  }, [tableId, visibility, stake, mode, rounds, level, attempt]);
 
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));

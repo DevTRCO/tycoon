@@ -77,6 +77,11 @@ export interface MatchState {
   placement: PlayerId[] | null;
   scores: Record<PlayerId, number>;
   history: PlayerId[][];
+  /**
+   * Ids of the cards played openly this round, in order. Public knowledge (everybody
+   * watched them go by); absent in states stored by older versions.
+   */
+  seen?: string[];
 }
 
 export type Action =
@@ -136,4 +141,11 @@ export interface PlayerView {
   yourGive: { to: PlayerId; count: number } | null;
   waitingForGives: PlayerId[];
   placement: PlayerId[] | null;
+  /**
+   * Card tracker: cards played face-up this round, counted per rank (3..15, 16 = joker).
+   * A joker played as a wild counts as a joker. Cards moved in the exchange are not included.
+   */
+  seen: Record<number, number>;
+  /** How many cards of each rank the deck holds under these rules; remaining = deckCounts - seen. */
+  deckCounts: Record<number, number>;
 }

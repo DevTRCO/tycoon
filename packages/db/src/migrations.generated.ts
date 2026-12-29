@@ -20,5 +20,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "CREATE INDEX \"matches_started_players_idx\" ON \"matches\" USING gin (\"players\") WHERE status = 'started';",
       "CREATE INDEX \"users_leaderboard_idx\" ON \"users\" USING btree (\"chips\" DESC NULLS LAST,\"matches_won\" DESC NULLS LAST);"
     ]
+  },
+  {
+    "tag": "0001_blue_tyrannus",
+    "statements": [
+      "ALTER TABLE \"matches\" ADD COLUMN \"mode\" text DEFAULT 'ranked' NOT NULL;",
+      "ALTER TABLE \"matches\" ADD COLUMN \"rating\" jsonb;",
+      "ALTER TABLE \"users\" ADD COLUMN \"rating\" integer DEFAULT 1000 NOT NULL;",
+      "CREATE INDEX \"users_rating_idx\" ON \"users\" USING btree (\"rating\" DESC NULLS LAST,\"matches_won\" DESC NULLS LAST);",
+      "ALTER TABLE \"users\" ADD CONSTRAINT \"users_rating_non_negative\" CHECK (\"users\".\"rating\" >= 0);"
+    ]
   }
 ];

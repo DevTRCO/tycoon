@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import { payout } from '@tycoon/engine';
+import { payout, ratingDeltas } from '@tycoon/engine';
 import type { Db, Tx } from './db';
 import { ledger, matches, users } from './schema';
-import type { MatchPlayer } from './schema';
+import { MATCH_MODES } from './schema';
+import type { MatchMode, MatchPlayer, RatingChange } from './schema';
 
 export const START_CHIPS = 10_000;
 export const DAILY_BONUS = 2_000;
@@ -11,6 +12,8 @@ export const DAILY_BONUS_INTERVAL_MS = 20 * 60 * 60 * 1000;
 export const REFILL_THRESHOLD = 100;
 export const REFILL_AMOUNT = 1_000;
 export const STAKES = [100, 1_000, 10_000] as const;
+/** Must match the column default in the schema. */
+export const START_RATING = 1000;
 
 const MAX_NAME_LENGTH = 64;
 const MIN_PLAYERS = 3;
@@ -22,6 +25,7 @@ export interface Account {
   chips: number;
   matchesPlayed: number;
   matchesWon: number;
+  rating: number;
   /** Epoch ms at which the daily bonus becomes available; null = available now. */
   nextBonusAt: number | null;
 }
@@ -32,11 +36,17 @@ export interface LeaderboardEntry {
   chips: number;
   matchesPlayed: number;
   matchesWon: number;
+  rating: number;
 }
 
 export type StartMatchResult = { ok: true } | { ok: false; broke: string[] };
 export type SettleMatchResult =
-  | { ok: true; net: Record<string, number> }
+  | {
+      ok: true;
+      net: Record<string, number>;
+      /** Rating before and after per human for ranked matches, null otherwise. */
+      rating: Record<string, RatingChange> | null;
+    }
   | { ok: false; error: 'unknownMatch' | 'refunded' | 'badStandings' };
 
 // ---------------------------------------------------------------------------
@@ -62,6 +72,7 @@ function toAccount(row: UserRow, now: number): Account {
     chips: row.chips,
     matchesPlayed: row.matchesPlayed,
     matchesWon: row.matchesWon,
+    rating: row.rating,
     nextBonusAt: next !== null && next > now ? next : null,
   };
 }
@@ -201,12 +212,16 @@ function assertStartInput(input: {
   tableId: string;
   ante: number;
   players: { id: string; bot: boolean }[];
+  mode?: MatchMode;
 }): MatchPlayer[] {
   if (!input || typeof input !== 'object') throw new TypeError('@tycoon/db: startMatch input missing');
   assertId(input.matchId, 'matchId');
   assertId(input.tableId, 'tableId');
   if (!(STAKES as readonly number[]).includes(input.ante)) {
     throw new RangeError(`@tycoon/db: ante must be one of ${STAKES.join(', ')}`);
+  }
+  if (input.mode !== undefined && !(MATCH_MODES as readonly unknown[]).includes(input.mode)) {
+    throw new RangeError(`@tycoon/db: mode must be one of ${MATCH_MODES.join(', ')}`);
   }
   if (!Array.isArray(input.players) || input.players.length < MIN_PLAYERS || input.players.length > MAX_PLAYERS) {
     throw new RangeError(`@tycoon/db: a match needs ${MIN_PLAYERS}-${MAX_PLAYERS} players`);
@@ -226,13 +241,21 @@ function assertStartInput(input: {
  * Debits `ante` from every human atomically. If any human has fewer chips than the
  * ante (or no account), nobody is debited and the list of those ids is returned.
  * Idempotent by matchId: a repeat call returns ok without debiting again.
+ * `mode` decides whether settling the match moves ratings; it defaults to 'ranked'.
  */
 export async function startMatch(
   db: Db,
-  input: { matchId: string; tableId: string; ante: number; players: { id: string; bot: boolean }[] },
+  input: {
+    matchId: string;
+    tableId: string;
+    ante: number;
+    players: { id: string; bot: boolean }[];
+    mode?: MatchMode;
+  },
 ): Promise<StartMatchResult> {
   const players = assertStartInput(input);
   const { matchId, tableId, ante } = input;
+  const mode: MatchMode = input.mode ?? 'ranked';
   const humans = humanIds(players);
 
   return db.orm.transaction(async (tx): Promise<StartMatchResult> => {
@@ -264,7 +287,7 @@ export async function startMatch(
     //    account locks to serialize on).
     const inserted = await tx
       .insert(matches)
-      .values({ id: matchId, tableId, ante, status: 'started', players })
+      .values({ id: matchId, tableId, ante, status: 'started', players, mode })
       .onConflictDoNothing({ target: matches.id })
       .returning({ id: matches.id });
     if (!inserted[0]) return { ok: true };
@@ -295,6 +318,10 @@ function netForHumans(ante: number, players: MatchPlayer[], standings: string[])
  * start); bots' shares are not booked. Idempotent by matchId: a repeat call
  * returns the result of the first settlement and books nothing.
  * Returns the NET result per human.
+ *
+ * Ranked matches also move the humans' ratings by `ratingDeltas` (never below 0) in
+ * the same transaction; the before/after values are stored with the match, so a
+ * repeat call reports them again without applying anything.
  */
 export async function settleMatch(
   db: Db,
@@ -310,7 +337,11 @@ export async function settleMatch(
     if (!match) return { ok: false, error: 'unknownMatch' };
     if (match.status === 'refunded') return { ok: false, error: 'refunded' };
     if (match.status === 'settled') {
-      return { ok: true, net: netForHumans(match.ante, match.players, match.standings ?? []) };
+      return {
+        ok: true,
+        net: netForHumans(match.ante, match.players, match.standings ?? []),
+        rating: match.mode === 'ranked' ? (match.rating ?? {}) : null,
+      };
     }
 
     const expected = new Set(match.players.map((p) => p.id));
@@ -323,14 +354,33 @@ export async function settleMatch(
     const net = netForHumans(match.ante, match.players, standings);
     const winner = standings[0];
     const humans = humanIds(match.players);
+    const deltas = match.mode === 'ranked' ? ratingDeltas(standings, humans) : null;
+    // Lock the accounts (sorted) and read the ratings the changes start from.
+    const before = new Map(
+      humans.length > 0
+        ? (
+            await tx
+              .select({ id: users.id, rating: users.rating })
+              .from(users)
+              .where(inArray(users.id, humans))
+              .orderBy(asc(users.id))
+              .for('update')
+          ).map((r) => [r.id, r.rating] as const)
+        : [],
+    );
+    const rating: Record<string, RatingChange> | null = deltas ? {} : null;
     for (const id of humans) {
       const credit = (net[id] ?? 0) + match.ante;
+      const was = before.get(id);
+      const now = was === undefined ? undefined : Math.max(0, was + (deltas?.[id] ?? 0));
+      if (rating && was !== undefined && now !== undefined) rating[id] = { before: was, after: now };
       await tx
         .update(users)
         .set({
           chips: sql`${users.chips} + ${credit}`,
           matchesPlayed: sql`${users.matchesPlayed} + 1`,
           matchesWon: sql`${users.matchesWon} + ${id === winner ? 1 : 0}`,
+          ...(rating && now !== undefined ? { rating: now } : {}),
         })
         .where(eq(users.id, id));
     }
@@ -346,9 +396,9 @@ export async function settleMatch(
     }
     await tx
       .update(matches)
-      .set({ status: 'settled', standings, settledAt: sql`now()` })
+      .set({ status: 'settled', standings, rating, settledAt: sql`now()` })
       .where(eq(matches.id, matchId));
-    return { ok: true, net };
+    return { ok: true, net, rating };
   });
 }
 
@@ -409,7 +459,7 @@ export async function refundStaleMatches(
   return refunded;
 }
 
-/** Richest first; ties by wins, then by account age. `limit` is clamped to 1..100 (default 20). */
+/** Highest rating first; ties by wins, then by account age. `limit` is clamped to 1..100 (default 20). */
 export async function leaderboard(db: Db, limit: number = 20): Promise<LeaderboardEntry[]> {
   if (!Number.isFinite(limit)) throw new TypeError('@tycoon/db: limit must be a number');
   const n = Math.min(100, Math.max(1, Math.floor(limit)));
@@ -420,8 +470,9 @@ export async function leaderboard(db: Db, limit: number = 20): Promise<Leaderboa
       chips: users.chips,
       matchesPlayed: users.matchesPlayed,
       matchesWon: users.matchesWon,
+      rating: users.rating,
     })
     .from(users)
-    .orderBy(desc(users.chips), desc(users.matchesWon), asc(users.createdAt), asc(users.id))
+    .orderBy(desc(users.rating), desc(users.matchesWon), asc(users.createdAt), asc(users.id))
     .limit(n);
 }

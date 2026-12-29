@@ -18,11 +18,17 @@ export async function POST(request: NextRequest) {
   const database = await db();
   let result: MatchCallResult;
   if (call.kind === 'start') {
+    // Only these two modes book chips; a table server from before the modes existed sends none.
+    const mode = call.mode === undefined ? 'ranked' : call.mode;
+    if (mode !== 'ranked' && mode !== 'friends') {
+      return NextResponse.json({ ok: false, error: 'badMode' } satisfies MatchCallResult, { status: 400 });
+    }
     result = await startMatch(database, {
       matchId: call.matchId,
       tableId: call.tableId,
       ante: call.ante,
       players: call.players,
+      mode,
     });
   } else if (call.kind === 'settle') {
     result = await settleMatch(database, { matchId: call.matchId, standings: call.standings });

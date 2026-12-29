@@ -17,6 +17,15 @@ export type LedgerReason = (typeof LEDGER_REASONS)[number];
 export const MATCH_STATUSES = ['started', 'settled', 'refunded'] as const;
 export type MatchStatus = (typeof MATCH_STATUSES)[number];
 
+/** Matches that reach the database; solo matches never do. */
+export const MATCH_MODES = ['ranked', 'friends'] as const;
+export type MatchMode = (typeof MATCH_MODES)[number];
+
+export interface RatingChange {
+  before: number;
+  after: number;
+}
+
 export interface MatchPlayer {
   id: string;
   bot: boolean;
@@ -31,11 +40,14 @@ export const users = pgTable(
     lastBonusAt: timestamp('last_bonus_at', { withTimezone: true, mode: 'date' }),
     matchesPlayed: integer('matches_played').notNull().default(0),
     matchesWon: integer('matches_won').notNull().default(0),
+    rating: integer('rating').notNull().default(1000),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (t) => [
     check('users_chips_non_negative', sql`${t.chips} >= 0`),
+    check('users_rating_non_negative', sql`${t.rating} >= 0`),
     index('users_leaderboard_idx').on(t.chips.desc(), t.matchesWon.desc()),
+    index('users_rating_idx').on(t.rating.desc(), t.matchesWon.desc()),
   ],
 );
 
@@ -83,6 +95,9 @@ export const matches = pgTable(
     status: text('status', { enum: MATCH_STATUSES }).notNull().default('started'),
     players: jsonb('players').$type<MatchPlayer[]>().notNull(),
     standings: jsonb('standings').$type<string[]>(),
+    mode: text('mode', { enum: MATCH_MODES }).notNull().default('ranked'),
+    /** Rating change per human, written when a ranked match is settled. */
+    rating: jsonb('rating').$type<Record<string, RatingChange>>(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     settledAt: timestamp('settled_at', { withTimezone: true, mode: 'date' }),
   },

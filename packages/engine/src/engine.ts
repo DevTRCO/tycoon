@@ -130,6 +130,7 @@ export function createMatch(
     placement: null,
     scores: Object.fromEntries(players.map((p) => [p, 0])),
     history: [],
+    seen: [],
   };
   deal(state, rng);
   return state;
@@ -170,6 +171,7 @@ function deal(state: MatchState, rng: Rng, events: GameEvent[] = []): void {
   state.bankrupt = null;
   state.placement = null;
   state.pendingGives = [];
+  state.seen = [];
 
   const prev = state.prevPlacement;
   if (!prev) {
@@ -313,6 +315,7 @@ function play(
   state.hands[player] = state.hands[player]!.filter((c) => !ids.has(c.id));
   state.pile = { cards, count: set.count, rank: set.rank, by: player };
   state.passCount = 0;
+  state.seen = [...(state.seen ?? []), ...cardIds];
   events.push({ type: 'played', player, cards });
 
   if (rules.revolution && set.count === 4) {
@@ -451,5 +454,28 @@ export function viewFor(state: MatchState, you: PlayerId): PlayerView {
     yourGive: pending ? { to: pending.to, count: pending.count } : null,
     waitingForGives: state.pendingGives.map((g) => g.from),
     placement: state.placement,
+    seen: seenCounts(state),
+    deckCounts: deckCounts(state.rules),
   };
+}
+
+/** Cards per rank in the deck (3..15, 16 = joker). */
+export function deckCounts(rules: Rules): Record<number, number> {
+  const counts: Record<number, number> = {};
+  for (const c of buildDeck(rules.jokers)) counts[c.rank] = (counts[c.rank] ?? 0) + 1;
+  counts[JOKER_RANK] ??= 0;
+  return counts;
+}
+
+/** Cards played openly this round per rank; every rank of the deck is present, starting at 0. */
+export function seenCounts(state: MatchState): Record<number, number> {
+  const rankById = new Map(buildDeck(state.rules.jokers).map((c) => [c.id, c.rank]));
+  const counts: Record<number, number> = {};
+  for (const rank of new Set(rankById.values())) counts[rank] = 0;
+  counts[JOKER_RANK] ??= 0;
+  for (const id of state.seen ?? []) {
+    const rank = rankById.get(id);
+    if (rank !== undefined) counts[rank] = (counts[rank] ?? 0) + 1;
+  }
+  return counts;
 }

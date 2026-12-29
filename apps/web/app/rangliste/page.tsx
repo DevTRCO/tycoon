@@ -1,7 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { START_RATING, tierFor } from '@tycoon/protocol';
+import { useAccount } from '../../components/account';
+import { Frame, Hud, useGo } from '../../components/Frame';
+import { Avatar, RankBadge, Stars } from '../../components/parts';
 import { chips } from '../../lib/config';
 
 interface Row {
@@ -9,10 +12,14 @@ interface Row {
   chips: number;
   matchesPlayed: number;
   matchesWon: number;
+  /** Absent on servers that predate ranked play. */
+  rating?: number;
   you: boolean;
 }
 
 export default function Leaderboard() {
+  const acc = useAccount();
+  const { out, go } = useGo('board');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -24,44 +31,70 @@ export default function Leaderboard() {
   }, []);
 
   return (
-    <main className="stage home">
-      <Link href="/" className="logo small">
-        Tycoon
-      </Link>
-      <h1 className="logo mid">Rangliste</h1>
-      {failed && <p className="warn">Die Rangliste konnte nicht geladen werden.</p>}
-      {rows && rows.length === 0 && <p className="note">Noch hat niemand gespielt.</p>}
-      {rows && rows.length > 0 && (
-        <div className="board-wrap">
-          <table className="board">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Name</th>
-                <th className="num">Chips</th>
-                <th className="num">Matches</th>
-                <th className="num">Tycoon-Quote</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={i} className={row.you ? 'you' : ''}>
-                  <td>{i + 1}</td>
-                  <td>
-                    {row.name}
-                    {row.you ? ' (du)' : ''}
-                  </td>
-                  <td className="num">{chips(row.chips)}</td>
-                  <td className="num">{row.matchesPlayed}</td>
-                  <td className="num">
-                    {row.matchesPlayed ? `${Math.round((row.matchesWon / row.matchesPlayed) * 100)} %` : '–'}
-                  </td>
+    <Frame
+      screen="board"
+      variant="doc"
+      title="Rangliste"
+      strap="Die besten 20 nach Rangpunkten"
+      back="/"
+      nav={go}
+      out={out}
+      hud={<Hud acc={acc} bonus={false} />}
+      main={
+        <div className="f-board-wrap">
+          {failed && <p className="f-warn">Die Rangliste konnte nicht geladen werden.</p>}
+          {rows && rows.length === 0 && <p className="f-note">Noch hat niemand gespielt.</p>}
+          {!rows && !failed && <div className="f-board skeleton" aria-hidden />}
+          {rows && rows.length > 0 && (
+            <table className="f-board">
+              <thead>
+                <tr>
+                  <th className="c-place">Platz</th>
+                  <th className="c-name">Name</th>
+                  <th className="c-rank">Rang</th>
+                  <th className="c-num">Punkte</th>
+                  <th className="c-num">
+                    <span className="wide">Siege / Spiele</span>
+                    <abbr className="narrow" title="Siege / Spiele">
+                      S / Sp
+                    </abbr>
+                  </th>
+                  <th className="c-num">Chips</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row, i) => {
+                  const rating = row.rating ?? START_RATING;
+                  return (
+                    <tr key={i} className={row.you ? 'you' : ''} aria-current={row.you ? 'true' : undefined}>
+                      <td className="c-place">{i + 1}</td>
+                      <td className="c-name">
+                        <span className="f-board-name">
+                          <Avatar name={row.name} />
+                          <span>{row.name}</span>
+                          {row.you && <span className="f-chip hot">Du</span>}
+                        </span>
+                      </td>
+                      <td className="c-rank">
+                        <span className="f-board-rank">
+                          <RankBadge rating={rating} />
+                          <span className="tier">{tierFor(rating).name}</span>
+                          <Stars rating={rating} />
+                        </span>
+                      </td>
+                      <td className="c-num strong">{chips(rating)}</td>
+                      <td className="c-num">
+                        {row.matchesWon} / {row.matchesPlayed}
+                      </td>
+                      <td className="c-num">{chips(row.chips)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
-      )}
-    </main>
+      }
+    />
   );
 }

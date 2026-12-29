@@ -55,8 +55,17 @@ class Client {
       });
     }
   }
-  lobby = () => (this.last?.type === 'lobby' ? (this.last as Lobby) : null);
-  state = () => (this.last?.type === 'state' ? (this.last as State) : null);
+  /** The latest table message; emotes and errors in between do not count. */
+  private get table() {
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i]!;
+      if (m.type === 'lobby' || m.type === 'state') return m;
+      if (m.type !== 'emote') return null;
+    }
+    return null;
+  }
+  lobby = () => (this.table?.type === 'lobby' ? (this.table as Lobby) : null);
+  state = () => (this.table?.type === 'state' ? (this.table as State) : null);
 }
 
 const table = () => `T${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
@@ -187,6 +196,117 @@ describe.skipIf(!SERVER)('table server', () => {
     // A full or running table is no longer offered.
     expect(await quick()).not.toBe(id);
     players.forEach((c) => c.ws.close());
+  });
+
+  it('starts a solo table at once with three bots and keeps everybody else out', async () => {
+    const id = table();
+    // Quick-play and stake parameters mean nothing in solo.
+    const solo = await Client.join('solo-0001', id, '&mode=solo&rounds=1&level=hard&stake=10000&v=public');
+    const first = await solo.until((c) => c.state());
+    expect(solo.messages.some((m) => m.type === 'lobby')).toBe(false);
+    expect(first).toMatchObject({ mode: 'solo', rounds: 1, level: 'hard', visibility: 'private', stake: 100, hostId: 'solo-0001' });
+    expect(first.view.rules.rounds).toBe(1);
+    expect(first.seats.filter((s) => s.bot)).toHaveLength(3);
+    expect(first.view.deckCounts[16]).toBe(2);
+
+    const other = await Client.join('solo-0002', id, '&mode=solo');
+    await other.until((c) => c.closeCode !== null);
+    expect(other.messages[0]).toEqual({ type: 'rejected', reason: 'full' });
+    // Not offered to quick play either.
+    const http = SERVER!.replace(/^ws/, 'http');
+    expect(((await (await fetch(`${http}/quick?stake=100`)).json()) as { tableId: string }).tableId).not.toBe(id);
+
+    const step = autoplay(solo);
+    const end = await solo.until((c) => {
+      step();
+      const s = c.state();
+      return s?.view.phase === 'matchEnd' ? s : null;
+    }, 120_000);
+    // One round and it is over: 3 + 2 + 1 + 0 points, no chips, no rating.
+    expect(end.view.round).toBe(1);
+    expect(end.view.players.reduce((sum, p) => sum + p.score, 0)).toBe(6);
+    expect(end.standings).toHaveLength(4);
+    expect(end.net).toBeNull();
+    expect(end.rating ?? null).toBeNull();
+    // The card tracker saw nearly the whole deck go by.
+    expect(Object.values(end.view.seen).reduce((x, y) => x + y, 0)).toBeGreaterThan(30);
+
+    // Rematch goes straight into the next match with the same settings.
+    const before = solo.messages.length;
+    solo.send({ type: 'rematch' });
+    const again = await solo.until((c) => {
+      const s = c.state();
+      return s && s.view.phase !== 'matchEnd' ? s : null;
+    });
+    expect(solo.messages.slice(before).some((m) => m.type === 'lobby')).toBe(false);
+    expect(again).toMatchObject({ mode: 'solo', rounds: 1, level: 'hard' });
+    expect(again.view.round).toBe(1);
+    expect(again.view.players.every((p) => p.score === 0)).toBe(true);
+    solo.ws.close();
+  }, 140_000);
+
+  it('maps the old v= parameter to modes and lets the host of a friends room pick the rounds', async () => {
+    const legacy = await Client.join('legacy-001', table(), '&v=public&stake=1000');
+    const ranked = await legacy.until((c) => c.lobby());
+    expect(ranked).toMatchObject({ mode: 'ranked', visibility: 'public', stake: 1000, rounds: 3, level: 'normal' });
+    expect(ranked.deadline).not.toBeNull(); // quick play starts on its own
+    legacy.ws.close();
+
+    const priv = await Client.join('legacy-002', table(), '&v=private');
+    expect(await priv.until((c) => c.lobby())).toMatchObject({ mode: 'friends', visibility: 'private', rounds: 3, deadline: null });
+    priv.ws.close();
+
+    // An explicit mode wins over v=; ranked is always three rounds at normal strength.
+    const explicit = await Client.join('legacy-003', table(), '&mode=ranked&v=private&rounds=1&level=hard');
+    expect(await explicit.until((c) => c.lobby())).toMatchObject({ mode: 'ranked', visibility: 'public', rounds: 3, level: 'normal' });
+    explicit.ws.close();
+
+    const id = table();
+    const host = await Client.join('legacy-004', id, '&mode=friends&rounds=1&level=hard&stake=1000');
+    expect(await host.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, level: 'normal', stake: 1000 });
+    const guest = await Client.join('legacy-005', id, '&mode=solo&rounds=3');
+    expect(await guest.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, hostId: 'legacy-004' });
+    host.send({ type: 'start' });
+    const state = await guest.until((c) => c.state());
+    expect(state.view.rules.rounds).toBe(1);
+    expect(state).toMatchObject({ mode: 'friends', rounds: 1 });
+    host.ws.close();
+    guest.ws.close();
+  });
+
+  it('relays an emote to the table and drops a second one sent right after', async () => {
+    const id = table();
+    const alice = await Client.join('emote-0001', id);
+    await alice.until((c) => c.lobby());
+    const bob = await Client.join('emote-0002', id);
+    await bob.until((c) => c.lobby());
+    const emotes = (c: Client) => c.messages.filter((m) => m.type === 'emote');
+    const lobbyBefore = bob.lobby();
+
+    alice.send({ type: 'emote', emote: 'nice' });
+    alice.send({ type: 'emote', emote: 'wow' });
+    await bob.until((c) => emotes(c).length > 0);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(emotes(bob)).toEqual([{ type: 'emote', from: 'emote-0001', emote: 'nice' }]);
+    expect(emotes(alice)).toEqual([{ type: 'emote', from: 'emote-0001', emote: 'nice' }]);
+    // The limit is per player: Bob may answer at once.
+    bob.send({ type: 'emote', emote: 'thanks' });
+    await alice.until((c) => emotes(c).length === 2);
+    expect(emotes(alice)[1]).toEqual({ type: 'emote', from: 'emote-0002', emote: 'thanks' });
+
+    // Unknown emotes are refused like any malformed message.
+    alice.send({ type: 'emote', emote: '<script>' } as never);
+    await alice.until((c) => c.last?.type === 'error');
+    expect(alice.last).toEqual({ type: 'error', code: 'badMessage' });
+
+    await new Promise((r) => setTimeout(r, 2100));
+    alice.send({ type: 'emote', emote: 'gg' });
+    await bob.until((c) => emotes(c).length === 3);
+    expect(emotes(bob)[2]).toEqual({ type: 'emote', from: 'emote-0001', emote: 'gg' });
+    // Emotes changed nothing about the table itself.
+    expect(bob.messages.filter((m) => m.type === 'lobby').at(-1)).toEqual(lobbyBefore);
+    alice.ws.close();
+    bob.ws.close();
   });
 
   it('a second tab takes over the seat', async () => {

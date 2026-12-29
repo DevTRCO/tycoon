@@ -7,6 +7,7 @@ import {
   standings,
   startNextRound,
   viewFor,
+  type BotLevel,
   type GameEvent,
   type MatchState,
   type PlayerId,
@@ -17,16 +18,26 @@ import {
   CLOSE_BAD_TICKET,
   CLOSE_NO_SEAT,
   CLOSE_REPLACED,
+  EMOTES,
+  EMOTE_INTERVAL_MS,
   MAX_SEATS,
+  STAKES,
   TABLE_ID_PATTERN,
   cleanName,
+  parseLevel,
+  parseMode,
+  parseRounds,
   parseStake,
   signToken,
   verifyToken,
   type ClientMessage,
+  type Emote,
   type MatchCall,
   type MatchCallResult,
+  type Mode,
+  type RatingChange,
   type RejectReason,
+  type Rounds,
   type Seat,
   type ServerMessage,
   type Stake,
@@ -52,6 +63,10 @@ interface TableData {
   id: string;
   visibility: Visibility;
   stake: Stake;
+  mode: Mode;
+  rounds: Rounds;
+  /** Strength of the bots at this table. */
+  level: BotLevel;
   hostId: PlayerId;
   humans: Person[];
   bots: Person[];
@@ -60,6 +75,8 @@ interface TableData {
   /** True once the chips for the finished match are booked (or there is nothing to book). */
   settled: boolean;
   net: Record<PlayerId, number> | null;
+  /** Rating changes of the settled ranked match. */
+  rating: Record<PlayerId, RatingChange> | null;
   deadline: number | null;
   /** Public tables start on their own a little after the last player joined. */
   autoStartAt: number | null;
@@ -149,8 +166,15 @@ function newCode(length: number): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
-const pidOf = (ws: WebSocket): PlayerId | undefined =>
-  (ws.deserializeAttachment() as { pid?: PlayerId } | null)?.pid;
+/** Survives hibernation with the socket. */
+interface Attachment {
+  pid?: PlayerId;
+  /** When this connection last sent an emote. */
+  emoteAt?: number;
+}
+
+const attachmentOf = (ws: WebSocket): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? {};
+const pidOf = (ws: WebSocket): PlayerId | undefined => attachmentOf(ws).pid;
 
 /** One instance per table. Holds the authoritative match and talks to players over WebSockets. */
 export class Table extends DurableObject<Env> {
@@ -163,7 +187,21 @@ export class Table extends DurableObject<Env> {
       const stored = await this.ctx.storage.get<TableData>('table');
       // Defaults keep tables readable that were stored by an older version.
       this.data = stored
-        ? { ...stored, refunds: stored.refunds ?? [], settleAttempts: stored.settleAttempts ?? 0, clock: stored.clock ?? Date.now(), openedAt: stored.openedAt ?? Date.now(), alarmAt: stored.alarmAt ?? null, emptySince: stored.emptySince ?? null, left: stored.left ?? [] }
+        ? {
+            ...stored,
+            refunds: stored.refunds ?? [],
+            settleAttempts: stored.settleAttempts ?? 0,
+            clock: stored.clock ?? Date.now(),
+            openedAt: stored.openedAt ?? Date.now(),
+            alarmAt: stored.alarmAt ?? null,
+            emptySince: stored.emptySince ?? null,
+            left: stored.left ?? [],
+            // Tables from before the game modes: public quick play became 'ranked', rooms 'friends'.
+            mode: stored.mode ?? (stored.visibility === 'public' ? 'ranked' : 'friends'),
+            rounds: stored.rounds ?? 3,
+            level: stored.level ?? 'normal',
+            rating: stored.rating ?? null,
+          }
         : null;
     }
     return this.data;
@@ -190,13 +228,20 @@ export class Table extends DurableObject<Env> {
     const affords = (stake: Stake) => !this.env.WEB_ORIGIN || (typeof ticket.chips === 'number' && ticket.chips >= stake);
     const now = Date.now();
     if (!data) {
-      const visibility: Visibility = url.searchParams.get('v') === 'public' ? 'public' : 'private';
-      const stake = parseStake(url.searchParams.get('stake'));
-      if (!affords(stake)) return this.reject('noChips', CLOSE_NO_SEAT);
+      // The table's settings are fixed by whoever opens it. `v` is the older way to ask for quick play.
+      const query = url.searchParams;
+      const mode: Mode = query.has('mode') ? parseMode(query.get('mode')) : query.get('v') === 'public' ? 'ranked' : 'friends';
+      const visibility: Visibility = mode === 'ranked' ? 'public' : 'private';
+      // Solo is played for fun only: no ante, so nothing to afford.
+      const stake = mode === 'solo' ? STAKES[0] : parseStake(query.get('stake'));
+      if (mode !== 'solo' && !affords(stake)) return this.reject('noChips', CLOSE_NO_SEAT);
       data = {
         id: tableId,
         visibility,
         stake,
+        mode,
+        rounds: mode === 'ranked' ? 3 : parseRounds(query.get('rounds')),
+        level: mode === 'solo' ? parseLevel(query.get('level')) : 'normal',
         hostId: pid,
         humans: [{ id: pid, name }],
         bots: [],
@@ -204,6 +249,7 @@ export class Table extends DurableObject<Env> {
         matchId: null,
         settled: false,
         net: null,
+        rating: null,
         deadline: null,
         autoStartAt: visibility === 'public' ? now + AUTO_START_MS : null,
         openedAt: now,
@@ -218,6 +264,8 @@ export class Table extends DurableObject<Env> {
     } else {
       const seat = data.humans.find((h) => h.id === pid);
       if (seat) seat.name = name;
+      // A solo table belongs to the player who opened it.
+      else if (data.mode === 'solo') return this.reject('full', CLOSE_NO_SEAT);
       else if (data.match || this.starting) return this.reject('inProgress', CLOSE_NO_SEAT);
       else if (data.humans.length >= MAX_SEATS) return this.reject('full', CLOSE_NO_SEAT);
       else if (!affords(data.stake)) return this.reject('noChips', CLOSE_NO_SEAT);
@@ -241,9 +289,11 @@ export class Table extends DurableObject<Env> {
 
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    pair[1].serializeAttachment({ pid });
+    pair[1].serializeAttachment({ pid } satisfies Attachment);
 
-    if (!data.match && !this.starting && data.visibility === 'public' && data.humans.length === MAX_SEATS) {
+    // Solo has no room phase; quick play starts as soon as the table is full.
+    const startNow = data.mode === 'solo' || (data.visibility === 'public' && data.humans.length === MAX_SEATS);
+    if (!data.match && !this.starting && startNow) {
       await this.start(data);
     } else {
       await this.afterChange(data, []);
@@ -299,6 +349,8 @@ export class Table extends DurableObject<Env> {
     const msg = parseMessage(raw);
     if (!data || !pid || !msg) return this.send(ws, { type: 'error', code: 'badMessage' });
 
+    if (msg.type === 'emote') return this.emote(data, ws, pid, msg.emote);
+
     if (msg.type === 'start') {
       if (data.match) return this.send(ws, { type: 'error', code: 'wrongPhase' });
       if (pid !== data.hostId) return this.send(ws, { type: 'error', code: 'notHost' });
@@ -327,10 +379,13 @@ export class Table extends DurableObject<Env> {
       data.match = null;
       data.matchId = null;
       data.net = null;
+      data.rating = null;
       data.settled = false;
       data.settleAttempts = 0;
       data.openedAt = data.clock = Date.now();
       data.autoStartAt = data.visibility === 'public' ? Date.now() + AUTO_START_MS : null;
+      // Solo goes straight into the next match with the same settings.
+      if (data.mode === 'solo') return this.start(data, ws);
       return this.afterChange(data, []);
     }
 
@@ -378,13 +433,20 @@ export class Table extends DurableObject<Env> {
       return true;
     };
 
-    if (this.env.WEB_ORIGIN) {
+    if (this.playsForChips(data)) {
       // Until the debit is known to have produced a running match, this id is owed a refund.
       data.refunds.push(matchId);
       await this.ctx.storage.put('table', data);
       let result: MatchCallResult;
       try {
-        result = await this.callWeb({ kind: 'start', matchId, tableId: data.id, ante: data.stake, players });
+        result = await this.callWeb({
+          kind: 'start',
+          matchId,
+          tableId: data.id,
+          ante: data.stake,
+          players,
+          mode: data.mode === 'ranked' ? 'ranked' : 'friends',
+        });
       } catch (error) {
         // Outcome unknown (the debit may have gone through): ask for the antes back.
         console.error('start: chips call failed', error);
@@ -412,10 +474,11 @@ export class Table extends DurableObject<Env> {
     data.bots = bots;
     data.left = [];
     data.matchId = matchId;
-    data.match = createMatch({ players: shuffle(players, rng).map((p) => p.id) }, rng);
+    data.match = createMatch({ players: shuffle(players, rng).map((p) => p.id), rules: { rounds: data.rounds } }, rng);
     data.settled = false;
     data.settleAttempts = 0;
     data.net = null;
+    data.rating = null;
     data.autoStartAt = null;
     data.clock = Date.now();
     // If everybody left while the antes were being debited, the bots play it out.
@@ -443,12 +506,18 @@ export class Table extends DurableObject<Env> {
     data.clock = Date.now();
     if (result.state.phase === 'matchEnd') await this.settle(data);
     await this.afterChange(data, result.events);
+    this.botEmote(data, result.events);
+  }
+
+  /** True if this table's matches are booked in the chips database. Solo never is. */
+  private playsForChips(data: TableData): boolean {
+    return Boolean(this.env.WEB_ORIGIN) && data.mode !== 'solo';
   }
 
   /** Books the chips for a finished match. Safe to repeat: the web app is idempotent per match id. */
   private async settle(data: TableData): Promise<void> {
     if (data.settled || !data.match || !data.matchId) return;
-    if (!this.env.WEB_ORIGIN) {
+    if (!this.playsForChips(data)) {
       data.settled = true;
       return;
     }
@@ -456,6 +525,7 @@ export class Table extends DurableObject<Env> {
       const result = await this.callWeb({ kind: 'settle', matchId: data.matchId, standings: standings(data.match) });
       if (result.ok) {
         data.net = result.net ?? null;
+        data.rating = data.mode === 'ranked' ? (result.rating ?? null) : null;
       } else if (result.error !== 'refunded') {
         // The result cannot be booked; give everybody their ante back rather than keep it.
         console.error('settle: rejected', result.error);
@@ -522,8 +592,10 @@ export class Table extends DurableObject<Env> {
               match.pendingGives.find((g) => !here.has(g.from)) ??
               match.pendingGives[0]
             )?.from;
-      // Players who are away or out of time are played by the bot logic.
-      const action = actor ? chooseBotAction(match, actor) : null;
+      // Players who are away or out of time are played by the bot logic at its normal strength;
+      // only the table's own bots play at the chosen level.
+      const level: BotLevel = data.bots.some((b) => b.id === actor) ? data.level : 'normal';
+      const action = actor ? chooseBotAction(match, actor, level) : null;
       result = action ? applyAction(match, action) : null;
     }
     if (result?.ok) await this.advance(data, result);
@@ -560,6 +632,9 @@ export class Table extends DurableObject<Env> {
         tableId: data.id,
         visibility: data.visibility,
         stake: data.stake,
+        mode: data.mode,
+        rounds: data.rounds,
+        level: data.level,
         hostId: data.hostId,
         seats,
         deadline: data.deadline,
@@ -572,6 +647,7 @@ export class Table extends DurableObject<Env> {
           events,
           standings: data.match.phase === 'matchEnd' ? standings(data.match) : null,
           net: data.net,
+          rating: data.rating,
         });
       } else {
         this.send(ws, { type: 'lobby', ...info, you: pid });
@@ -579,6 +655,44 @@ export class Table extends DurableObject<Env> {
     }
     const open = data.visibility === 'public' && !data.match && data.humans.length < MAX_SEATS;
     await this.reportToLobby(data, open ? data.humans.length : 0);
+  }
+
+  // ---- emotes -------------------------------------------------------------
+
+  /** Relays a reaction to everybody at the table. Touches neither the stored table nor any timer. */
+  private emote(data: TableData, ws: WebSocket, pid: PlayerId, emote: Emote): void {
+    if (!data.humans.some((h) => h.id === pid)) return;
+    const attachment = attachmentOf(ws);
+    const now = Date.now();
+    // Too many at once are dropped without a word.
+    if (attachment.emoteAt && now - attachment.emoteAt < EMOTE_INTERVAL_MS) return;
+    ws.serializeAttachment({ ...attachment, emoteAt: now } satisfies Attachment);
+    this.broadcast({ type: 'emote', from: pid, emote });
+  }
+
+  /** Bots react now and then, to real events only and with one voice at most. */
+  private botEmote(data: TableData, events: GameEvent[]): void {
+    if (data.bots.length === 0) return;
+    const has = (type: GameEvent['type']) => events.some((e) => e.type === type);
+    const byBot = (id: PlayerId) => data.bots.some((b) => b.id === id);
+    const others = (except?: PlayerId) => data.bots.filter((b) => b.id !== except);
+    const pick = (list: Person[]) => list[Math.floor(rng() * list.length)]?.id;
+    const played = events.find((e) => e.type === 'played')?.player;
+    const bankrupt = events.find((e) => e.type === 'bankrupt')?.player;
+
+    let from: PlayerId | undefined;
+    let emote: Emote | undefined;
+    if (has('matchEnded')) [from, emote] = [pick(data.bots), 'gg'];
+    else if (has('revolution')) [from, emote] = [pick(others(played)), 'wow'];
+    else if (bankrupt && byBot(bankrupt)) [from, emote] = [bankrupt, 'ouch'];
+    else if (has('roundEnded') && rng() < 0.5) [from, emote] = [pick(data.bots), 'nice'];
+    if (from && emote) this.broadcast({ type: 'emote', from, emote });
+  }
+
+  private broadcast(message: ServerMessage): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState === 1 && pidOf(ws)) this.send(ws, message);
+    }
   }
 
   private async reportToLobby(data: TableData, humans: number): Promise<void> {
@@ -666,6 +780,10 @@ function parseMessage(raw: string | ArrayBuffer): ClientMessage | null {
   if (typeof msg !== 'object' || msg === null) return null;
   const { type, cardIds } = msg as { type?: unknown; cardIds?: unknown };
   if (type === 'pass' || type === 'next' || type === 'rematch' || type === 'start' || type === 'leave') return { type };
+  if (type === 'emote') {
+    const { emote } = msg as { emote?: unknown };
+    return (EMOTES as readonly unknown[]).includes(emote) ? { type, emote: emote as Emote } : null;
+  }
   if (type === 'play' || type === 'give') {
     if (!Array.isArray(cardIds) || cardIds.length > 4) return null;
     if (!cardIds.every((id): id is string => typeof id === 'string')) return null;

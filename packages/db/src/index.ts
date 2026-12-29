@@ -7,6 +7,7 @@ export {
   REFILL_THRESHOLD,
   STAKES,
   START_CHIPS,
+  START_RATING,
   claimDailyBonus,
   ensureUser,
   getAccount,
@@ -18,4 +19,4 @@ export {
   startMatch,
 } from './ops';
 export type { Account, LeaderboardEntry, SettleMatchResult, StartMatchResult } from './ops';
-export type { LedgerReason, MatchPlayer, MatchStatus } from './schema';
+export type { LedgerReason, MatchMode, MatchPlayer, MatchStatus, RatingChange } from './schema';

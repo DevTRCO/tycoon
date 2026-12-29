@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { JOKER_RANK, analyzeSet, beats, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
-import type { Stake, Visibility } from '@tycoon/protocol';
+import { tierFor, type BotLevel, type Mode, type Rounds, type Stake, type Visibility } from '@tycoon/protocol';
 import { HTTP_SERVER, chips } from '../lib/config';
 import { CardMotifs, CardView } from './CardView';
 import { playableIds } from './hints';
 import { angleOf, prefersReducedMotion, type Origin } from './motion';
+import { RankBadge, Stars } from './parts';
 import { Pile } from './Pile';
 import { NameGate, Rejected, Room } from './Room';
 import { Seat } from './Seat';
@@ -59,9 +60,9 @@ function titleForPlace(place: number, players: number): Title {
 
 const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3: ['left', 'mid', 'right'] };
 
-export function Table(props: { tableId: string; visibility: Visibility; stake: Stake }) {
-  const { tableId, visibility, stake } = props;
-  const create = useMemo(() => ({ visibility, stake }), [visibility, stake]);
+export function Table(props: { tableId: string; visibility: Visibility; stake: Stake; mode?: Mode; rounds?: Rounds; level?: BotLevel }) {
+  const { tableId, visibility, stake, mode, rounds, level } = props;
+  const create = useMemo(() => ({ visibility, stake, mode, rounds, level }), [visibility, stake, mode, rounds, level]);
   const { state, lobby, connection, needsName, rejected, error, send, rejoin, leave } = useTable(tableId, create);
   const router = useRouter();
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -73,7 +74,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         const response = await fetch(`${HTTP_SERVER}/quick?stake=${stake}`);
         const { tableId: next } = (await response.json()) as { tableId: string };
         if (next === tableId) return router.replace('/');
-        router.replace(`/tisch/${next}?v=public&stake=${stake}`);
+        router.replace(`/tisch/${next}?mode=ranked&stake=${stake}`);
       } catch {
         router.replace('/');
       }
@@ -230,6 +231,8 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   // `view` is the live game and decides what you may do; `seen` is what the table shows,
   // which can trail by one animation.
   const { view, deadline } = state;
+  // Servers that predate the modes send none: public tables are matchmaking, private ones friends rooms.
+  const tableMode: Mode = state.mode ?? (state.visibility === 'public' ? 'ranked' : 'friends');
   const seen = shown.view;
   const seats = shown.seats;
   const you = view.you;
@@ -320,7 +323,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           Tycoon
         </Link>
         <div className="chips">
-          <span className="chip">Einsatz {chips(state.stake)}</span>
+          {tableMode === 'solo' ? <span className="chip">Solo</span> : <span className="chip">Einsatz {chips(state.stake)}</span>}
           <span className="chip">Runde {view.round}/{view.rules.rounds}</span>
           {stage.revolution && <span className="chip hot">Revolution</span>}
           {connection !== 'open' && <span className="chip hot">Verbindung weg …</span>}
@@ -500,7 +503,8 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           isHost={state.hostId === you}
           onNext={() => send({ type: 'next' })}
           onRematch={() => send({ type: 'rematch' })}
-          onQuick={state.visibility === 'public' ? () => void nextQuick() : undefined}
+          onQuick={tableMode === 'ranked' ? () => void nextQuick() : undefined}
+          mode={tableMode}
         />
       )}
 
@@ -542,12 +546,17 @@ function Results(props: {
   onNext: () => void;
   onRematch: () => void;
   onQuick?: () => void;
+  mode: Mode;
 }) {
-  const { state, nameOf, titles, secondsLeft, isHost, onNext, onRematch, onQuick } = props;
+  const { state, nameOf, titles, secondsLeft, isHost, onNext, onRematch, onQuick, mode } = props;
   const { view, standings } = state;
   const matchOver = view.phase === 'matchEnd' && !!standings;
   const order = matchOver ? standings! : view.placement!;
   const score = (id: PlayerId) => view.players.find((p) => p.id === id)?.score ?? 0;
+  const solo = mode === 'solo';
+  const rated = matchOver && mode === 'ranked' ? (state.rating?.[view.you] ?? null) : null;
+  const ratedTier = rated ? tierFor(rated.after) : null;
+  const ratedDelta = rated ? rated.after - rated.before : 0;
 
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
@@ -560,7 +569,7 @@ function Results(props: {
               <span className="name">{nameOf(id)}{id === view.you ? ' (du)' : ''}</span>
               {!matchOver && <span className="tag">{TITLE_LABEL[titles[id]!]}</span>}
               <span className="points">{score(id)} P.</span>
-              {matchOver && state.net && id in state.net && (
+              {matchOver && !solo && state.net && id in state.net && (
                 <span className={`net${state.net[id]! < 0 ? ' minus' : ''}`}>
                   {state.net[id]! > 0 ? '+' : ''}
                   {chips(state.net[id]!)}
@@ -569,6 +578,27 @@ function Results(props: {
             </li>
           ))}
         </ol>
+        {rated && ratedTier && (
+          <div className="rated">
+            <RankBadge rating={rated.after} />
+            <div className="rated-text">
+              <span className="rated-tier">
+                <b>{ratedTier.name}</b>
+                <Stars rating={rated.after} />
+              </span>
+              <span className="rated-bar" role="img" aria-label={ratedTier.next ? `Noch ${ratedTier.next - rated.after} Punkte bis zum nächsten Stern` : 'Höchster Rang erreicht'}>
+                <i style={{ width: `${ratedTier.next ? Math.max(4, Math.min(100, ((rated.after - ratedTier.floor) / (ratedTier.next - ratedTier.floor)) * 100)) : 100}%` }} />
+              </span>
+              <span className="rated-next">
+                {chips(rated.after)} Punkte{ratedTier.next ? ` · nächster Stern bei ${chips(ratedTier.next)}` : ' · höchster Rang'}
+              </span>
+            </div>
+            <span className={`rated-delta${ratedDelta < 0 ? ' minus' : ''}`}>
+              {ratedDelta > 0 ? '+' : ratedDelta < 0 ? '−' : '±'}
+              {Math.abs(ratedDelta)}
+            </span>
+          </div>
+        )}
         {matchOver ? (
           <div className="actions">
             <Link href="/" className="btn ghost">
@@ -576,10 +606,14 @@ function Results(props: {
             </Link>
             {onQuick && (
               <button className="btn ghost" onClick={onQuick}>
-                Neues Schnellspiel
+                Neues Match suchen
               </button>
             )}
-            {isHost ? (
+            {solo ? (
+              <button className="btn primary" onClick={onRematch}>
+                Nochmal
+              </button>
+            ) : isHost ? (
               <button className="btn primary" onClick={onRematch}>
                 Zurück in den Raum
               </button>

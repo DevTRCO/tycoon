@@ -41,6 +41,18 @@ function cache(): Cache {
   return (g[CACHE_KEY] ??= new Map());
 }
 
+/**
+ * Which set of migrations each cached handle has been brought up to. A dev server that
+ * hot-reloads this package with a new migration keeps its open handle, so the handle is
+ * migrated again instead of being reopened.
+ */
+const MIGRATED_KEY = Symbol.for('@tycoon/db.migrated');
+function migratedCache(): Map<string, string> {
+  const g = globalThis as { [MIGRATED_KEY]?: Map<string, string> };
+  return (g[MIGRATED_KEY] ??= new Map());
+}
+const MIGRATION_SET = MIGRATIONS.map((m) => m.tag).join(',');
+
 export function createDb(options: CreateDbOptions = {}): Promise<Db> {
   if (options.memory) return openPglite(undefined);
 
@@ -50,18 +62,38 @@ export function createDb(options: CreateDbOptions = {}): Promise<Db> {
     : `pglite:${resolve(options.pgliteDir ?? process.env.PGLITE_DIR ?? '.data/pglite')}`;
 
   const handles = cache();
+  const migrated = migratedCache();
   const existing = handles.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (migrated.get(key) === MIGRATION_SET) return existing;
+    // Opened by an older build of this module: apply what is new, on the same connection.
+    migrated.set(key, MIGRATION_SET);
+    const upgraded = existing.then(async (db) => {
+      await migrate(db);
+      return db;
+    });
+    handles.set(key, upgraded);
+    upgraded.catch(() => {
+      if (handles.get(key) === upgraded) handles.set(key, existing);
+      if (migrated.get(key) === MIGRATION_SET) migrated.delete(key);
+    });
+    return upgraded;
+  }
 
   const opening = (url ? openNeon(url) : openPglite(key.slice('pglite:'.length))).then((db) => ({
     ...db,
     close: async () => {
       handles.delete(key);
+      migrated.delete(key);
       await db.close();
     },
   }));
   handles.set(key, opening);
-  opening.catch(() => handles.delete(key));
+  migrated.set(key, MIGRATION_SET);
+  opening.catch(() => {
+    handles.delete(key);
+    migrated.delete(key);
+  });
   return opening;
 }
 

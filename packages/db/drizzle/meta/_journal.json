@@ -8,6 +8,13 @@
       "when": 1798491546529,
       "tag": "0000_flawless_lionheart",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798504455719,
+      "tag": "0001_blue_tyrannus",
+      "breakpoints": true
     }
   ]
 }
