@@ -7,6 +7,7 @@ import { JOKER_RANK, analyzeSet, beats, isWheel, titlesFor, type PlayerId, type 
 import { tierFor, type BotLevel, type Emote, type Mode, type Rounds, type Visibility } from '@tycoon/protocol';
 import { HTTP_SERVER } from '../lib/config';
 import { ratingOf, useAccount } from './account';
+import { Art, artUrl, backImage, feltImage } from './Art';
 import { CardMotifs, CardView } from './CardView';
 import { Cutscene } from './Cutscene';
 import { EMOTE_LABEL, Emotes } from './Emotes';
@@ -117,6 +118,40 @@ function Countdown({ deadline }: { deadline: number | null }) {
   return deadline === null ? null : <> ({secondsUntil(deadline)})</>;
 }
 
+const ROOM_SLOT: Record<Mode, string> = { ranked: 'hero-ranked', solo: 'hero-solo', friends: 'hero-friends' };
+
+/**
+ * The room behind the table: the scene of the mode, dimmed. It is decoration, so it is only asked for once
+ * the table stands and the browser is idle, at low priority, and fades in when it has arrived.
+ */
+const RoomArt = memo(function RoomArt({ mode }: { mode: Mode }) {
+  const url = artUrl(ROOM_SLOT[mode]);
+  const [wanted, setWanted] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    const idle = window.requestIdleCallback;
+    if (idle) {
+      const id = idle(() => setWanted(true), { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(() => setWanted(true), 800);
+    return () => clearTimeout(timer);
+  }, []);
+  const show = useCallback(() => setLoaded(true), []);
+  /** A picture that comes from the cache can be complete before its load event could be heard. */
+  const seen = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0) setLoaded(true);
+  }, []);
+  return (
+    <div className={`room${loaded ? ' on' : ''}`} aria-hidden>
+      {url && wanted && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt="" decoding="async" fetchPriority="low" ref={seen} onLoad={show} />
+      )}
+    </div>
+  );
+});
+
 const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3: ['left', 'mid', 'right'] };
 
 export function Table(props: { tableId: string; visibility: Visibility; mode?: Mode; rounds?: Rounds; level?: BotLevel }) {
@@ -183,6 +218,13 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
   const nameOf = useMemo(() => {
     const names = new Map(state?.seats.map((s) => [s.id, s.name]));
     return (id: PlayerId) => names.get(id) ?? '?';
+  }, [state?.seats]);
+
+  /** Every player's card back as a CSS image. */
+  const backOf = useMemo(() => {
+    const backs = new Map(state?.seats.map((s) => [s.id, backImage(s.look)]));
+    const none = backImage(null);
+    return (id: PlayerId) => backs.get(id) ?? none;
   }, [state?.seats]);
 
   stageHooks.current = {
@@ -377,6 +419,11 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
   const others = [...seats.slice(myIndex + 1), ...seats.slice(0, myIndex)];
   const positions = SEAT_POS[others.length] ?? [];
 
+  // Your own look: the seat carries what the table server checked; the account covers servers that send none.
+  const myLook = seats[myIndex]?.look ?? account?.look;
+  const felt = feltImage(myLook);
+  const myPortrait = avatarSlot(myLook) ?? 'avatar-default';
+
   const myTurn = view.phase === 'play' && view.turn === you;
   const chosen = view.hand.filter((c) => selected.includes(c.id));
   // The Wheel goes alone and on anything; everything else is a set that has to beat the pile.
@@ -463,7 +510,10 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
     <main
       ref={root}
       className={`stage table${myTurn ? ' my-turn' : ''}${give ? ' giving' : ''}${stage.revolution ? ' revolution' : ''}`}
+      data-felt={myLook?.table ?? 'table-1'}
+      style={{ '--felt': felt } as CSSProperties}
     >
+      <RoomArt mode={tableMode} />
       <CardMotifs />
       <p className="sr-only" aria-live="polite">
         {stage.note ? `${stage.note}. ` : ''}
@@ -525,6 +575,7 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
               name={seat.name}
               bot={seat.bot}
               portrait={avatarSlot(seat.look)}
+              back={backOf(seat.id)}
               emote={sayOf(seat.id)}
               title={p.title ? TITLE_LABEL[p.title] : en.titleNone}
               score={p.score}
@@ -540,7 +591,7 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
       </section>
 
       <section className="middle">
-        <Pile trick={stage.trick} trickId={stage.trickId} sweep={stage.sweep} origins={origins} you={you} nameOf={nameOf} idle={idle} />
+        <Pile trick={stage.trick} trickId={stage.trickId} sweep={stage.sweep} origins={origins} you={you} nameOf={nameOf} backOf={backOf} idle={idle} />
         {stage.banner && (
           <div className={`banner ${stage.banner.kind}`} key={stage.banner.key}>
             {stage.banner.text}
@@ -551,6 +602,9 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
       <section className="me">
         <div className="me-bar">
           <div className={`me-plate${meSeen.cardCount === 1 && !myRank ? ' last' : ''}${myTurn ? ' active' : ''}`}>
+            <div className="me-pic" aria-hidden>
+              <Art slot={myPortrait} size="tile" fill />
+            </div>
             {stage.revolution && (
               <div className="rev-note">
                 <b>{en.revolution}</b> {en.revNote}

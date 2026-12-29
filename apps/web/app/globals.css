@@ -52,6 +52,17 @@ html { touch-action: manipulation; }
   height: 100vh; height: 100dvh; min-height: 0;
   background: var(--bg); color: var(--fg); transition: background-color .35s, color .35s;
 }
+/* The room behind the table: the scene of the mode, dimmed by opacity and a dark wash (no blur filter: too dear
+   on phones). It lies on its own layer under everything and arrives after the table is playable. */
+.room { position: absolute; z-index: -3; inset: 0; overflow: hidden; pointer-events: none; }
+.room img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 50%; opacity: 0; transition: opacity .7s; will-change: opacity; }
+.room.on img { opacity: var(--room, .62); }
+.room::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0d0b14e0 0, #0d0b148c 26%, #0d0b1466 58%, #0d0b14d1 100%); }
+/* At the table the slanted plane is a dark pane with a red edge instead of a flat red field: the felt and the
+   room carry the colour, red is kept for what must pop (your turn, the last card, warnings). */
+.table::before { background: #0d0b1494; box-shadow: -5px 0 0 var(--red); }
+/* Outlined buttons and the waiting prompt stand on the room now, so they get a dark pane of their own. */
+.table .cluster .btn.ghost { background: #0d0b14c7; }
 .topbar { position: relative; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
 .topbar .chips { margin-left: auto; }
@@ -87,12 +98,12 @@ html { touch-action: manipulation; }
 /* Opponents: three slanted segments across the full width that interlock like wedges, cut apart by paper
    lines. The portrait stands on the bottom edge, the status plate lies over the upper corner. */
 .opponents {
-  --S: 22px; --cut: 5px; --oh: clamp(104px, 17vh, 168px);
+  --S: 22px; --cut: 5px; --oh: clamp(108px, 18.5vh, 184px);
   position: relative; z-index: 3; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   height: var(--oh); margin: 6px calc(-1 * var(--px)) 0; background: var(--paper); border-bottom: 3px solid var(--fg);
 }
-.seat { --lt: 0px; --lb: 0px; --rt: 100%; --rb: 100%; --e: 0px; --seg: #17131f; --edge: var(--seg); position: relative; min-width: 0; }
-.seat:nth-child(even) { --seg: #3a0b17; }
+.seat { --lt: 0px; --lb: 0px; --rt: 100%; --rb: 100%; --e: 0px; --seg: #1b1530; --glow: #7a55e0; --edge: var(--seg); position: relative; min-width: 0; }
+.seat:nth-child(even) { --seg: #0c2a30; --glow: #1fa79b; }
 .seat:not(:first-child) { margin-left: calc(-1 * var(--S)); }
 .seat:not(:last-child) { margin-right: calc(-1 * var(--S)); }
 .seat:nth-child(odd):not(:last-child) { --rt: calc(100% - var(--cut) / 2); --rb: calc(100% - var(--S) * 2 - var(--cut) / 2); }
@@ -101,11 +112,18 @@ html { touch-action: manipulation; }
 .seat:nth-child(even):not(:first-child) { --lt: calc(var(--S) * 2 + var(--cut) / 2); --lb: calc(var(--cut) / 2); }
 .seg { position: absolute; inset: 0; background: var(--edge); clip-path: polygon(var(--lt) 0, var(--rt) 0, var(--rb) 100%, var(--lb) 100%); transition: filter .2s; }
 .seg-in { position: absolute; inset: 0; background: radial-gradient(#f3efe61a 1.3px, transparent 1.6px) 0 0 / 10px 10px, var(--seg); clip-path: polygon(calc(var(--lt) + var(--e)) var(--e), calc(var(--rt) - var(--e)) var(--e), calc(var(--rb) - var(--e)) calc(100% - var(--e)), calc(var(--lb) + var(--e)) calc(100% - var(--e))); transition: background-color .2s; }
-.seg-pic { --as: calc(var(--oh) * .8); position: absolute; right: calc(var(--S) * 2 + 4%); bottom: 0; height: 90%; aspect-ratio: 1; border: 2px solid var(--paper); border-bottom: 0; box-shadow: 8px 0 0 #0d0b1499; }
+/* The portrait is a cut-out standing on the bottom edge, cropped by the segment like a window, with a glow in
+   the segment's colour behind it. The artwork ends in a straight cut at its sides; the segment's own colour is
+   laid over those edges (a plain gradient: a mask would be rastered again on every turn). */
+.seg-pic { --as: calc(var(--oh) * .8); position: absolute; right: calc(var(--S) * 2 + 2%); bottom: 0; height: 112%; aspect-ratio: 1; background: radial-gradient(closest-side at 50% 58%, color-mix(in srgb, var(--glow) 62%, transparent), transparent); }
+.seg-pic .pic { background: none; }
+.seg-pic::after { content: ''; position: absolute; inset: 0 -1px; background: linear-gradient(90deg, var(--seg) 3%, transparent 20%, transparent 80%, var(--seg) 97%); }
+.seg-pic .pic.ph { background: none; }
+.seg-pic .pic img { object-position: 50% 0; }
 .seg-pic .art-glyph { opacity: .9; }
 /* On turn the whole segment lights up; the others step back. */
-.seat.active { --e: 5px; --edge: var(--red); --seg: #2a2238; }
-.seat.active:nth-child(even) { --seg: #6b1024; }
+.seat.active { --e: 5px; --edge: var(--red); --seg: #33265c; --glow: #f0c45a; }
+.seat.active:nth-child(even) { --seg: #12474d; }
 .opponents:has(.seat.active) .seat:not(.active) .seg { filter: brightness(.68) saturate(.85); }
 /* One card left: hazard edge. */
 .seat.last { --e: 5px; --edge: repeating-linear-gradient(-45deg, var(--red) 0 9px, var(--paper) 9px 18px); }
@@ -144,7 +162,7 @@ html { touch-action: manipulation; }
 }
 /* The opponent's hand as card backs, cropped by the bottom of the plate; it shrinks as they play. */
 .fan { grid-area: fan; display: flex; justify-content: center; height: 20px; margin-top: 4px; padding-left: calc(var(--mw) - var(--ms)); overflow: hidden; }
-.mini { flex: none; width: var(--mw); height: var(--mh); margin-left: calc(var(--ms) - var(--mw)); background: var(--ink); border: 1.5px solid var(--paper); border-radius: 3px; box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 3.5px var(--red); transform-origin: 50% 220%; transform: rotate(calc((var(--k) - (var(--c) - 1) / 2) * 1.6deg)); transition: transform .2s; }
+.mini { flex: none; width: var(--mw); height: var(--mh); margin-left: calc(var(--ms) - var(--mw)); background: var(--back, none) 50% 0 / cover var(--ink); border: 1px solid var(--paper); border-radius: 3px; box-shadow: -1.5px 0 0 #0d0b14b3; transform-origin: 50% 220%; transform: rotate(calc((var(--k) - (var(--c) - 1) / 2) * 1.6deg)); transition: transform .2s; }
 .rank-badge { grid-area: left; align-self: center; background: var(--paper); color: var(--ink); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .06em; font-size: 15px; line-height: 20px; padding: 3px 10px 3px 8px; white-space: nowrap; transform: skewX(-10deg) rotate(-3deg); box-shadow: 3px 3px 0 var(--red); animation: stamp .34s cubic-bezier(.2, 1.5, .4, 1) both; }
 .rank-badge b { font-size: 22px; }
 .rank-badge.hot { background: var(--red); color: var(--paper); box-shadow: 3px 3px 0 var(--paper); }
@@ -177,7 +195,10 @@ html { touch-action: manipulation; }
 /* The table itself. Above the hand in z-order so a card that leaves the hand flies over it. */
 .middle { position: relative; z-index: 2; display: grid; place-items: end center; min-height: 0; padding-bottom: calc(268px * var(--ps) * .3); }
 /* The table top: a slanted mat the heap lies on. */
-.middle::before { content: ''; position: absolute; left: 50%; bottom: 0; width: min(760px, 94%); height: min(100%, 360px); translate: -50% 0; transform: skewX(-10deg); border: 2px solid color-mix(in srgb, var(--fg) 16%, transparent); background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: 8px 8px 0 #0d0b1433; pointer-events: none; }
+/* Its surface is the felt you have equipped (--felt), darkened towards the rim so cards and labels stay readable on any cloth.
+   It keeps a layer of its own, so the cloth is drawn once and not again under every card that lands. */
+.middle::before { content: ''; position: absolute; left: 50%; bottom: 0; width: min(760px, 94%); height: min(100%, 360px); translate: -50% 0; transform: skewX(-10deg); border: 3px solid #0d0b14; outline: 1.5px solid #e8c9788c; outline-offset: -8px; background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 35%, #0d0b148c 100%), var(--felt, none) center / cover, #15222a; box-shadow: 0 0 0 1.5px #e8c97873, 9px 9px 0 #0d0b1499; pointer-events: none; will-change: transform; }
+.table[data-felt='table-3'] .middle::before { background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 30%, #3b2c1680 100%), var(--felt, none) center / cover, #d9cfb8; outline-color: #6b55308c; }
 .pile { --s: var(--ps); --cw: calc(168px * var(--ps)); --ch: calc(268px * var(--ps)); position: relative; display: flex; flex-direction: column-reverse; align-items: center; gap: 12px; }
 .pile-stack { position: relative; width: calc(var(--cw) * 2.3); height: calc(var(--ch) * 1.04); will-change: transform; }
 /* One play. On top it is a clean fan; once covered it is shoved down-left into the heap and turned away. */
@@ -187,12 +208,12 @@ html { touch-action: manipulation; }
 .pcard .card-wrap { transform: none; transition: none; }
 .play.top .card { box-shadow: 7px 7px 0 var(--ink), 0 0 0 1px #f3efe655; }
 /* Card back shown during the first half of an opponent's flight (pure CSS, it is only visible for a blink). */
-.pback { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: var(--ink); border: 3px solid var(--paper); border-radius: calc(10px * var(--ps)); box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 6px var(--red); }
+.pback { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: var(--ink) center / cover; border: 2px solid var(--ink); border-radius: calc(10px * var(--ps)); }
 .pile-by { display: flex; align-items: center; gap: 8px; font-size: 13px; animation: pop .22s .18s cubic-bezier(.2, 1.4, .4, 1) both; }
-.pile-by b { background: var(--fg); color: var(--bg); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .06em; font-size: 17px; line-height: 20px; padding: 2px 10px; transform: skewX(-10deg); }
+.pile-by b { background: var(--fg); color: var(--bg); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .06em; font-size: 17px; line-height: 20px; padding: 2px 10px; transform: skewX(-10deg); box-shadow: 3px 3px 0 #0d0b14b3; }
 .pile-by .by { background: var(--red); color: var(--paper); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .08em; font-size: 12px; line-height: 16px; padding: 1px 8px; transform: skewX(-10deg); }
 .pile.sweeping .pile-by { visibility: hidden; }
-.pile.empty { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .2em; font-size: 15px; padding: 8px 18px; border: 2px dashed color-mix(in srgb, var(--fg) 35%, transparent); opacity: .75; animation: pop .26s cubic-bezier(.2, 1.4, .4, 1) both; }
+.pile.empty { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .2em; font-size: 15px; padding: 8px 18px; background: #0d0b14b3; color: var(--paper); border: 2px dashed #f3efe673; animation: pop .26s cubic-bezier(.2, 1.4, .4, 1) both; }
 .pile.empty:empty { display: none; }
 /* 8-stop: a hard slash through the pile right before it is thrown off the table. */
 .cut-line { position: absolute; left: 50%; top: 45%; width: 150vw; height: 10px; margin-left: -75vw; background: var(--paper); box-shadow: 0 6px 0 var(--red); transform: rotate(-12deg) scaleX(0); transform-origin: 0 50%; animation: cut .25s cubic-bezier(.3, 0, .2, 1) both; pointer-events: none; }
@@ -231,6 +252,8 @@ html { touch-action: manipulation; }
 .me-plate { position: relative; justify-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .plate { display: flex; align-items: center; gap: 12px; padding: 5px 14px 5px 0; background: #0d0b14f2; color: var(--paper); border: 2px solid #f3efe640; box-shadow: 5px 5px 0 #0d0b1480; transition: background-color .16s, border-color .16s; }
 .me-plate.last .plate, .me-plate.active .plate { background: var(--red); border-color: var(--paper); box-shadow: 5px 5px 0 var(--ink); }
+/* Your own portrait stands on your plate where there is room for it (see the breakpoints). */
+.me-pic { display: none; }
 .me-plate .bubble { left: auto; right: -14px; top: auto; bottom: calc(100% - 6px); translate: 100% 0; }
 .me-plate .bubble::before { left: -5px; bottom: 4px; margin: 0; border: 6px solid transparent; border-right-color: var(--paper); border-left: 0; }
 .me-plate .rank-badge { rotate: 0deg; }
@@ -387,14 +410,15 @@ html { touch-action: manipulation; }
 
 /* ---------- Revolution: the whole stage flips to paper, the red panel jumps to the other side ---------- */
 .table.revolution { --bg: var(--paper); --fg: var(--ink); }
-.table.revolution::before { inset: -20% 58% -20% -15%; transform: skewX(18deg); }
+.table.revolution::before { inset: -20% 58% -20% -15%; transform: skewX(18deg); background: #e3122de0; box-shadow: none; }
+.table.revolution .room::after { background: linear-gradient(180deg, #f3efe6f2 0, #f3efe6c7 30%, #f3efe6b8 58%, #f3efe6eb 100%); }
 .table.revolution::after { background-image: radial-gradient(#0d0b1433 1.4px, transparent 1.6px); -webkit-mask-image: linear-gradient(245deg, transparent 45%, #000 90%); mask-image: linear-gradient(245deg, transparent 45%, #000 90%); }
 .table.revolution .chip.hot { background: var(--red); color: var(--paper); outline-color: var(--ink); }
 .table.revolution .prompt.go { background: var(--ink); color: var(--paper); box-shadow: 4px 4px 0 var(--red), 8px 8px 0 var(--stone); }
 .table.revolution .seat:not(.active):not(.last) .cap, .table.revolution .me-plate:not(.active):not(.last) .plate { background: var(--ink); border-color: var(--ink); }
 .table.revolution .me-plate.active .plate, .table.revolution .me-plate.last .plate { border-color: var(--ink); }
 .table.revolution .opponents { background: var(--paper); }
-.table.revolution .seg-pic { border-color: var(--paper); }
+.table.revolution .cluster .btn.ghost { color: var(--paper); }
 .table.revolution .btn.primary:not(:disabled) { background: var(--ink); color: var(--paper); box-shadow: 5px 5px 0 var(--red); }
 .table.revolution .hand .card, .table.revolution .play.top .card { box-shadow: 6px 6px 0 var(--red); }
 /* ---------- Cutscenes ----------
@@ -660,6 +684,12 @@ html { touch-action: manipulation; }
 }
 
 /* ---------- Table: breakpoints ---------- */
+@media (min-width: 901px) and (min-height: 600px) {
+  .me-pic { --as: 60px; display: block; position: absolute; left: 4px; bottom: calc(100% - 2px); width: clamp(92px, 13vh, 132px); aspect-ratio: 1; background: radial-gradient(closest-side at 50% 60%, #1fa79b80, transparent); pointer-events: none; }
+  .me-pic .pic { background: none; -webkit-mask-image: linear-gradient(90deg, transparent 2%, #000 20%, #000 80%, transparent 98%); mask-image: linear-gradient(90deg, transparent 2%, #000 20%, #000 80%, transparent 98%); }
+  .me-plate.active .me-pic { background: radial-gradient(closest-side at 50% 60%, #f0c45a99, transparent); }
+  .me-plate:has(.me-pic) .rev-note { margin-left: clamp(92px, 13vh, 132px); }
+}
 @media (hover: hover) and (min-width: 1000px) and (min-height: 700px) {
   .hints { display: block; position: absolute; right: 0; bottom: calc(100% + 12px); font-size: 12px; line-height: 22px; white-space: nowrap; opacity: .85; text-align: left; }
 }
@@ -683,7 +713,7 @@ html { touch-action: manipulation; }
   .table { --hs: .74; --ps: .74; }
   .opponents { --S: 16px; }
   .cap { padding: 6px 10px 0; --mw: 20px; --mh: 30px; --ms: 6.5px; width: min(60%, 190px); left: calc(var(--S) * 2 + 4px); }
-  .seg-pic { height: 66%; right: calc(var(--S) * 2 + 2px); }
+  .seg-pic { height: 84%; right: calc(var(--S) * 2 - 6px); }
   .say { right: calc(var(--S) * 2 + var(--oh) * .5); font-size: 16px; padding: 3px 10px; }
   .who .name { font-size: 17px; }
   .left .n { font-size: 34px; }
@@ -691,7 +721,7 @@ html { touch-action: manipulation; }
 }
 @media (min-width: 561px) and (max-width: 900px) and (min-height: 900px) {
   .opponents { --oh: 200px; }
-  .seg-pic { height: 56%; }
+  .seg-pic { height: 70%; }
 }
 /* Not wide enough for plate, cluster and tools in one line: the cue and cluster get their own line above. */
 @media (min-width: 561px) and (max-width: 900px) and (min-height: 501px) {
@@ -717,11 +747,12 @@ html { touch-action: manipulation; }
   .play { transition: transform .3s cubic-bezier(.2, .9, .3, 1); }
   .seat:first-child .cap { left: 0; }
   .seat.last .cap, .seat.active .cap, .seat.done .cap { background: none; box-shadow: none; }
+  /* The plate is the whole segment here: it must stay clear in a revolution too, or it hides the portrait. */
+  .table.revolution .seat:not(.active):not(.last) .cap { background: none; }
   .seat.active .cap { color: var(--paper); }
   .seat.active .who .name { background: var(--paper); color: var(--ink); padding: 0 5px; margin-left: -5px; width: fit-content; max-width: 100%; }
   .seat.active.last .left { color: inherit; }
   .seat.last .left .n { background: var(--red); padding: 0 4px; }
-  .seg-pic { box-shadow: 4px 0 0 #0d0b1499; }
   .seg-pic .art-cap { display: none; }
   .seg-pic .art-marks { inset: 3px; }
   .tool { padding: 0; width: 44px; }
@@ -747,7 +778,7 @@ html { touch-action: manipulation; }
   .cap { --mw: 15px; --mh: 22px; --ms: 4.6px; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'who' 'left' 'fan'; align-content: start; gap: 0; padding: 7px 8px 0 12px; }
   .seat:not(:first-child) .cap { padding-left: calc(var(--S) * 2 + 8px); }
   .seat:not(:last-child) .cap { padding-right: calc(var(--S) * 2 + 4px); }
-  .seg-pic { height: 44px; right: calc(var(--S) * 2 + 4px); --as: 44px; }
+  .seg-pic { height: 66px; right: calc(var(--S) * 2 - 6px); --as: 44px; }
   .who .name { font-size: 15px; }
   .who .meta { font-size: 11px; gap: 5px; margin-top: 2px; }
   .role { font-size: 10.5px; line-height: 13px; padding: 1px 5px; }
@@ -801,7 +832,7 @@ html { touch-action: manipulation; }
 @media (max-width: 560px) and (max-height: 740px) {
   .table { --ps: .44; --vis: .5; --hs: .46; }
   .opponents { --oh: 92px; }
-  .seg-pic { height: 36px; }
+  .seg-pic { height: 56px; }
   .score { display: none; }
   .cluster .btn, .cluster .btn.tip { min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
 }
@@ -823,7 +854,7 @@ html { touch-action: manipulation; }
   .opponents { --S: 12px; --cut: 4px; --oh: 44px; margin-top: 2px; border-bottom-width: 2px; }
   .cap { --mw: 16px; --mh: 22px; --ms: 5px; grid-template-areas: 'who left'; align-content: center; padding: 0 calc(var(--S) * 2 + 50px) 0 calc(var(--S) * 2 + 8px); gap: 0 8px; }
   .seat:first-child .cap { padding-left: max(14px, env(safe-area-inset-left)); }
-  .seg-pic { height: 38px; right: calc(var(--S) * 2 + 4px); --as: 38px; }
+  .seg-pic { height: 54px; right: calc(var(--S) * 2 + 2px); --as: 38px; }
   .who { display: flex; align-items: center; gap: 8px; }
   .who .name { font-size: 15px; }
   .who .meta { margin: 0; }
@@ -905,6 +936,7 @@ html { touch-action: manipulation; }
 .hand .card-wrap.locked::after { content: ''; position: absolute; inset: 0; border-radius: calc(10px * var(--s, 1)); background: repeating-linear-gradient(-45deg, transparent 0 9px, #e3122d59 9px 12px); pointer-events: none; }
 .card.back { background: var(--ink); }
 .card.back .frame { border-color: var(--red); }
+.card.back.has-art { background: var(--ink) center / cover; }
 .card.back { --line: var(--paper); }
 .card.back svg.art { left: 14px; top: 49px; width: 140px; height: 170px; }
 
@@ -1509,7 +1541,7 @@ a.f-tile { text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .banner, .banner.cut { animation: none; transform: translate(-50%, -50%) skewX(-10deg) rotate(-4deg); }
-  .card-wrap, .btn, .seat, .cap, .seg, .seg-in, .tool, .d-ring, .hand .card, .table, .stage::before, .play, .mini, .plate { transition: none; }
+  .card-wrap, .btn, .seat, .cap, .seg, .seg-in, .tool, .d-ring, .hand .card, .table, .stage::before, .play, .mini, .plate, .room img { transition: none; }
   .bubble, .turn-flag, .rev-note, .toast, .overlay, .panel, .ranking li, .left .n, .rank-badge, .pile-by, .pile.empty, .hand.dealing .slot, .tracker .c, .dial.low, .emote-row, .sheet, .sheet-veil, .tool .cool { animation: none; }
   /* The moments stay readable without the movement: the reaction simply shows and goes, the pass button is marked, the cooldown is a dashed button. */
   .say { animation: say-still 2.5s steps(1, end) both; }

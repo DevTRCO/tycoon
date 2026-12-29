@@ -108,14 +108,20 @@ export const CardView = memo(
     a.locked === b.locked,
 );
 
-export function CardBack({ scale }: { scale?: number }) {
+/** A face-down card. `image` is the equipped back as a CSS image (see `backImage`); without it the drawn back shows. */
+export function CardBack({ scale, image }: { scale?: number; image?: string }) {
+  const art = image && image !== 'none';
   return (
     <div className="card-wrap" style={scale !== undefined ? ({ '--s': scale } as CSSProperties) : undefined}>
-      <div className="card back">
-        <div className="frame" />
-        <svg className="art" viewBox="0 0 140 170" aria-hidden>
-          <use href="#m-back" />
-        </svg>
+      <div className={`card back${art ? ' has-art' : ''}`} style={art ? { backgroundImage: image } : undefined}>
+        {!art && (
+          <>
+            <div className="frame" />
+            <svg className="art" viewBox="0 0 140 170" aria-hidden>
+              <use href="#m-back" />
+            </svg>
+          </>
+        )}
       </div>
     </div>
   );

@@ -20,6 +20,8 @@ interface Props {
   bankrupt: boolean;
   /** Art slot of the portrait a human has equipped. */
   portrait?: ArtSlot;
+  /** This player's card back as a CSS image (`url(...)`), shown on the fan. */
+  back: string;
   /** Reaction this player just sent. */
   emote: { key: number; text: string } | null;
 }
@@ -39,7 +41,7 @@ function SeatView(props: Props) {
   const state = `${active ? ' active' : ''}${last ? ' last' : ''}${out ? ' done' : ''}${connected ? '' : ' off'}`;
   const slot = (bot ? BOT_SLOTS[name] : props.portrait) ?? 'avatar-default';
   return (
-    <div className={`seat pos-${pos}${state}`} data-seat={id}>
+    <div className={`seat pos-${pos}${state}`} data-seat={id} style={{ '--back': props.back } as CSSProperties}>
       <div className="seg" aria-hidden>
         <div className="seg-in">
           <div className="seg-pic">
@@ -105,6 +107,7 @@ export const Seat = memo(
     a.passed === b.passed &&
     a.bankrupt === b.bankrupt &&
     a.portrait === b.portrait &&
+    a.back === b.back &&
     a.rank?.place === b.rank?.place &&
     a.rank?.label === b.rank?.label &&
     a.emote?.key === b.emote?.key &&

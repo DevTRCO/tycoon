@@ -15,6 +15,8 @@ interface Props {
   origins: MutableRefObject<Map<string, Origin>>;
   you: PlayerId;
   nameOf: (id: PlayerId) => string;
+  /** Card back of a player as a CSS image; an opponent's card shows it for the first part of its flight. */
+  backOf: (id: PlayerId) => string;
   /** Text for the empty table. */
   idle: string;
 }
@@ -23,7 +25,7 @@ interface Props {
  * The trick as a physical heap: the newest play lies on top as a tight fan,
  * earlier plays are pushed down-left underneath it and stay there until the trick is swept.
  */
-export const Pile = memo(function Pile({ trick, trickId, sweep, origins, you, nameOf, idle }: Props) {
+export const Pile = memo(function Pile({ trick, trickId, sweep, origins, you, nameOf, backOf, idle }: Props) {
   const stack = useRef<HTMLDivElement>(null);
   const flown = useRef(new Set<string>());
 
@@ -155,7 +157,7 @@ export const Pile = memo(function Pile({ trick, trickId, sweep, origins, you, na
                     style={{ '--tx': slot.x, '--ty': slot.y, '--tr': `${slot.rot}deg` } as CSSProperties}
                   >
                     <CardView card={card} />
-                    {play.by !== you && <div className="pback" aria-hidden />}
+                    {play.by !== you && <div className="pback" style={{ backgroundImage: backOf(play.by) }} aria-hidden />}
                   </div>
                 );
               })}

@@ -1,6 +1,19 @@
 import { ART_AVAILABLE } from './art-manifest';
 import { ART_SLOTS, type ArtSlot } from './art-slots';
 
+/** Address of a slot's artwork, or null while it has not been delivered. */
+export const artUrl = (slot: string): string | null => (ART_AVAILABLE.includes(slot) ? `/art/${slot}.webp` : null);
+
+/** `url(...)` of an equipped item for a CSS variable, falling back to the default item; 'none' when neither exists. */
+function cssArt(id: string | undefined, fallback: ArtSlot): string {
+  const url = (id && id in ART_SLOTS ? artUrl(id) : null) ?? artUrl(fallback);
+  return url ? `url(${url})` : 'none';
+}
+/** The card back a player has equipped, as a CSS image (bots and old tickets have no look: the default back). */
+export const backImage = (look: { cardBack: string } | null | undefined): string => cssArt(look?.cardBack, 'deck-back-1');
+/** The table felt a player has equipped, as a CSS image. */
+export const feltImage = (look: { table: string } | null | undefined): string => cssArt(look?.table, 'table-1');
+
 interface Props {
   slot: ArtSlot;
   /** Overrides the intended content named on the placeholder. */
