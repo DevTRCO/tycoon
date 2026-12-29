@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { payout, ratingDeltas } from '@tycoon/engine';
 import type { Db, Tx } from './db';
+import { applyMatchProgress } from './meta';
 import { ledger, matches, users } from './schema';
 import { MATCH_MODES } from './schema';
 import type { MatchMode, MatchPlayer, RatingChange } from './schema';
@@ -322,15 +323,22 @@ function netForHumans(ante: number, players: MatchPlayer[], standings: string[])
  * Ranked matches also move the humans' ratings by `ratingDeltas` (never below 0) in
  * the same transaction; the before/after values are stored with the match, so a
  * repeat call reports them again without applying anything.
+ *
+ * The same transaction moves every human's goals and season points (see meta.ts), so those
+ * count once per match as well. `stats` (per human, optional) feeds the goals that are about
+ * what happened at the table; `now` decides which day, week and season the match belongs to.
  */
 export async function settleMatch(
   db: Db,
-  input: { matchId: string; standings: string[] },
+  input: { matchId: string; standings: string[]; stats?: Record<string, unknown> | null },
+  now: number = Date.now(),
 ): Promise<SettleMatchResult> {
   if (!input || typeof input !== 'object') throw new TypeError('@tycoon/db: settleMatch input missing');
   assertId(input.matchId, 'matchId');
   if (!Array.isArray(input.standings)) throw new TypeError('@tycoon/db: standings must be an array');
+  assertNow(now);
   const { matchId, standings } = input;
+  const stats = typeof input.stats === 'object' && input.stats !== null ? input.stats : {};
 
   return db.orm.transaction(async (tx): Promise<SettleMatchResult> => {
     const [match] = await tx.select().from(matches).where(eq(matches.id, matchId)).for('update');
@@ -372,17 +380,28 @@ export async function settleMatch(
     for (const id of humans) {
       const credit = (net[id] ?? 0) + match.ante;
       const was = before.get(id);
-      const now = was === undefined ? undefined : Math.max(0, was + (deltas?.[id] ?? 0));
-      if (rating && was !== undefined && now !== undefined) rating[id] = { before: was, after: now };
+      const after = was === undefined ? undefined : Math.max(0, was + (deltas?.[id] ?? 0));
+      if (rating && was !== undefined && after !== undefined) rating[id] = { before: was, after };
       await tx
         .update(users)
         .set({
           chips: sql`${users.chips} + ${credit}`,
           matchesPlayed: sql`${users.matchesPlayed} + 1`,
           matchesWon: sql`${users.matchesWon} + ${id === winner ? 1 : 0}`,
-          ...(rating && now !== undefined ? { rating: now } : {}),
+          ...(rating && after !== undefined ? { rating: after } : {}),
         })
         .where(eq(users.id, id));
+      // Humans without an account cannot exist in a started match; the check keeps the foreign keys safe anyway.
+      if (was !== undefined) {
+        await applyMatchProgress(tx, {
+          userId: id,
+          mode: match.mode,
+          place: standings.indexOf(id) + 1,
+          players: standings.length,
+          stats: Object.hasOwn(stats, id) ? stats[id] : undefined,
+          now,
+        });
+      }
     }
     if (humans.length > 0) {
       await tx.insert(ledger).values(

@@ -318,6 +318,35 @@ describe.skipIf(!SERVER)('table server', () => {
     bob.ws.close();
   });
 
+  it('shows each human\'s equipped look to the table, checked against the catalogue', async () => {
+    const id = table();
+    const withLook = (pid: string, look: unknown) =>
+      signToken({ pid, name: pid, table: id, chips: 10_000, look, exp: Math.floor(Date.now() / 1000) + 60 }, SECRET, 'ticket');
+    const dana = await Client.join('dana-0001', id, '', await withLook('dana-0001', { avatar: 'avatar-3', cardBack: 'deck-back-2', table: 'table-3' }));
+    await dana.until((c) => c.lobby());
+    // Unknown ids and ids of the wrong kind fall back to the defaults; extra keys are dropped.
+    const erin = await Client.join('erin-0001', id, '', await withLook('erin-0001', { avatar: 'table-2', cardBack: '<b>', table: 'table-2', hat: 'x' }));
+    // A ticket from before looks existed.
+    const finn = await Client.join('finn-0001', id);
+    const lobby = await finn.until((c) => (c.lobby()?.seats.length === 3 ? c.lobby() : null));
+    expect(lobby.seats.map((s) => s.look)).toEqual([
+      { avatar: 'avatar-3', cardBack: 'deck-back-2', table: 'table-3' },
+      { avatar: 'avatar-1', cardBack: 'deck-back-1', table: 'table-2' },
+      undefined,
+    ]);
+
+    // Coming back with a new ticket updates the look.
+    const again = await Client.join('finn-0001', id, '', await withLook('finn-0001', { avatar: 'avatar-6', cardBack: 'deck-back-4', table: 'table-1' }));
+    const updated = await dana.until((c) => (c.lobby()?.seats[2]?.look ? c.lobby() : null));
+    expect(updated.seats[2]!.look).toEqual({ avatar: 'avatar-6', cardBack: 'deck-back-4', table: 'table-1' });
+
+    dana.send({ type: 'start' });
+    const state = await erin.until((c) => c.state());
+    expect(state.seats.filter((s) => !s.bot).map((s) => s.look?.avatar)).toEqual(['avatar-3', 'avatar-1', 'avatar-6']);
+    expect(state.seats.filter((s) => s.bot).map((s) => s.look)).toEqual([undefined]);
+    for (const c of [dana, erin, finn, again]) c.ws.close();
+  });
+
   it('a second tab takes over the seat', async () => {
     const id = table();
     const first = await Client.join('carol-001', id);

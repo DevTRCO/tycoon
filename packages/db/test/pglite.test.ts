@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { START_CHIPS, createDb, ensureUser, getAccount, leaderboard, migrate, settleMatch, startMatch } from '../src/index';
+import { START_CHIPS, buyItem, createDb, ensureUser, equipItem, getAccount, getMeta, leaderboard, migrate, settleMatch, startMatch } from '../src/index';
 import { MIGRATIONS } from '../src/migrations.generated';
 import type { Db } from '../src/index';
 import { defineSuite, resetData } from './suite';
@@ -52,11 +52,77 @@ describe('file-backed PGlite', () => {
   });
 });
 
+/** Takes a freshly migrated database back to how it looked after the second migration (0001). */
+async function rewindToSecondMigration(db: Db): Promise<void> {
+  for (const table of ['goal_progress', 'season_progress', 'season_claims', 'user_items', 'user_equipped', 'solo_matches']) {
+    await db.orm.execute(sql.raw(`drop table ${table}`));
+  }
+  await db.orm.execute(sql`alter table ledger drop constraint ledger_reason_valid`);
+  await db.orm.execute(
+    sql`alter table ledger add constraint ledger_reason_valid check (reason in ('signup', 'daily_bonus', 'refill', 'ante', 'payout', 'refund'))`,
+  );
+  await db.orm.execute(sql`delete from tycoon_migrations where tag = ${MIGRATIONS[2]!.tag}`);
+}
+
+describe('upgrading a database from before goals, season and cosmetics', () => {
+  it('keeps users, ledger and matches and lets old accounts use the new features', async () => {
+    const db = await createDb({ memory: true });
+    const rows = async (query: ReturnType<typeof sql>) => ((await db.orm.execute(query)) as unknown as { rows: Record<string, unknown>[] }).rows;
+    try {
+      await rewindToSecondMigration(db);
+      // The old constraint is really back: the new booking reasons are refused before the upgrade.
+      await db.orm.execute(sql`insert into users (id, name, chips, matches_played, matches_won, rating) values ('u1', 'Alt', 20120, 7, 2, 1042), ('u2', 'Neu', 10000, 0, 0, 1000)`);
+      await expect(db.orm.execute(sql`insert into ledger (user_id, delta, reason) values ('u1', 5, 'shop')`)).rejects.toThrow();
+      await db.orm.execute(sql`insert into ledger (user_id, delta, reason) values ('u1', 10000, 'signup'), ('u2', 10000, 'signup'), ('u1', 2000, 'daily_bonus'), ('u1', 8100, 'refill')`);
+      await db.orm.execute(sql`insert into ledger (user_id, delta, reason, match_id) values ('u1', -100, 'ante', 'done'), ('u1', 220, 'payout', 'done'), ('u1', -100, 'ante', 'open')`);
+      await db.orm.execute(
+        sql`insert into matches (id, table_id, ante, status, players, standings, mode, rating) values
+          ('done', 't', 100, 'settled', '[{"id":"u1","bot":false},{"id":"b1","bot":true},{"id":"b2","bot":true}]', '["u1","b1","b2"]', 'ranked', '{"u1":{"before":1027,"after":1042}}'),
+          ('open', 't', 100, 'started', '[{"id":"u1","bot":false},{"id":"b1","bot":true},{"id":"b2","bot":true},{"id":"b3","bot":true}]', null, 'friends', null)`,
+      );
+      const ledgerBefore = await rows(sql`select id, user_id, delta, reason, match_id from ledger order by id`);
+
+      await migrate(db);
+      await migrate(db);
+
+      expect((await rows(sql`select tag from tycoon_migrations order by tag`)).map((r) => r.tag)).toEqual(MIGRATIONS.map((m) => m.tag));
+      expect(await getAccount(db, 'u1')).toMatchObject({ chips: 20120, matchesPlayed: 7, matchesWon: 2, rating: 1042 });
+      expect(await rows(sql`select id, user_id, delta, reason, match_id from ledger order by id`)).toEqual(ledgerBefore);
+      expect(await rows(sql`select id, status, mode from matches order by id`)).toEqual([
+        { id: 'done', status: 'settled', mode: 'ranked' },
+        { id: 'open', status: 'started', mode: 'friends' },
+      ]);
+      // The old bookings still satisfy the widened constraint, unknown reasons are still refused.
+      await expect(db.orm.execute(sql`insert into ledger (user_id, delta, reason) values ('u1', 5, 'gift')`)).rejects.toThrow();
+
+      // Old accounts start with the defaults, empty goals and no season points.
+      const now = Date.UTC(2026, 0, 1, 12);
+      const before = (await getMeta(db, 'u1', now))!;
+      expect(before.chips).toBe(20120);
+      expect(before.inventory.owned).toEqual(['deck-back-1', 'deck-face-1', 'avatar-1', 'table-1']);
+      expect(before.season.points).toBe(0);
+      expect([...before.goals.daily, ...before.goals.weekly].every((g) => g.progress === 0)).toBe(true);
+
+      // A match that was running during the upgrade settles and counts; an old settled one repeats without counting.
+      expect(await settleMatch(db, { matchId: 'open', standings: ['u1', 'b1', 'b2', 'b3'] }, now)).toMatchObject({ ok: true, net: { u1: 120 } });
+      expect(await settleMatch(db, { matchId: 'done', standings: ['u1', 'b1', 'b2'] }, now)).toMatchObject({ ok: true });
+      expect((await getMeta(db, 'u1', now))!.season.points).toBe(12);
+      expect(await buyItem(db, 'u1', 'deck-back-3', now)).toEqual({ ok: true, price: 12000, chips: 20120 + 220 - 12000 });
+      expect((await equipItem(db, 'u1', 'deck-back-3')).ok).toBe(true);
+      const sums = await rows(sql`select u.chips::int as chips, (select sum(delta)::int from ledger l where l.user_id = u.id) as booked from users u order by u.id`);
+      for (const row of sums) expect(row.booked).toBe(row.chips);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
 describe('upgrading a database that only ran the first migration', () => {
   it('adds rating and mode to existing rows and keeps their data', async () => {
     const db = await createDb({ memory: true });
     try {
-      // Put the database back to how production looks before this release ...
+      // Put the database back to how it looked after the very first migration ...
+      await rewindToSecondMigration(db);
       await db.orm.execute(sql`drop index users_rating_idx`);
       await db.orm.execute(sql`alter table users drop constraint users_rating_non_negative`);
       await db.orm.execute(sql`alter table users drop column rating`);

@@ -247,6 +247,51 @@ describe('finishing a round', () => {
     expect(result.events).toContainEqual({ type: 'matchEnded', standings: ['a', 'b', 'c'] });
   });
 
+  it('counts the discarded hand of a bankrupt player as seen', () => {
+    const s = table(
+      { a: ['S4', 'S9', 'JK1'], b: ['C2'], c: ['S6', 'HQ'], d: ['D5', 'D7'] },
+      { turn: 'b', round: 2, prevPlacement: ['a', 'b', 'c', 'd'], seen: [] },
+    );
+    const { state } = ok(s, play('b', 'C2'));
+    expect(state.seen).toEqual(['C2', 'S4', 'S9', 'JK1']);
+    const view = viewFor(state, 'c');
+    expect(view.seen[4]).toBe(1);
+    expect(view.seen[9]).toBe(1);
+    expect(view.seen[16]).toBe(1);
+    expect(view.seen[15]).toBe(1);
+    // What is neither seen nor in a hand was never dealt at this table; of the dealt cards, seen + hands is everything.
+    const held = Object.values(state.hands).flat().length;
+    const seen = Object.values(view.seen).reduce((sum, n) => sum + n, 0);
+    expect(seen + held).toBe(8);
+  });
+
+  it('keeps deckCounts - seen equal to the cards in hands through a whole match with bankruptcies', () => {
+    let state = createMatch({ players: ['a', 'b', 'c', 'd'] }, seeded(7));
+    let bankruptcies = 0;
+    for (let step = 0; step < 5000 && state.phase !== 'matchEnd'; step++) {
+      if (state.phase === 'roundEnd') {
+        const next = startNextRound(state, seeded(step));
+        if (!next.ok) throw new Error(next.error);
+        state = next.state;
+        continue;
+      }
+      const actor = state.phase === 'play' ? state.turn! : state.pendingGives[0]!.from;
+      const result = applyAction(state, chooseBotAction(state, actor)!);
+      if (!result.ok) throw new Error(result.error);
+      if (result.events.some((e) => e.type === 'bankrupt')) bankruptcies += 1;
+      state = result.state;
+      if (state.phase !== 'play') continue;
+      const view = viewFor(state, 'a');
+      const held: Record<number, number> = {};
+      for (const c of Object.values(state.hands).flat()) held[c.rank] = (held[c.rank] ?? 0) + 1;
+      for (const rank of Object.keys(view.deckCounts).map(Number)) {
+        expect(view.deckCounts[rank]! - view.seen[rank]!, `rank ${rank} at step ${step}`).toBe(held[rank] ?? 0);
+      }
+    }
+    expect(state.phase).toBe('matchEnd');
+    expect(bankruptcies).toBeGreaterThan(0);
+  });
+
   it('bankrupts the former tycoon when somebody else finishes first', () => {
     const s = table(
       { a: ['S4', 'S9'], b: ['C2'], c: ['S6', 'HQ'], d: ['D5', 'D7'] },

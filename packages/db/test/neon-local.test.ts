@@ -14,7 +14,21 @@ import type { AddressInfo } from 'node:net';
 import { neonConfig } from '@neondatabase/serverless';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { START_CHIPS, createDb, ensureUser, getAccount, settleMatch, startMatch } from '../src/index';
+import { sql } from 'drizzle-orm';
+import { activeGoals } from '@tycoon/protocol';
+import {
+  START_CHIPS,
+  buyItem,
+  claimGoal,
+  createDb,
+  ensureUser,
+  equipItem,
+  getAccount,
+  getMeta,
+  recordSoloMatch,
+  settleMatch,
+  startMatch,
+} from '../src/index';
 import type { Db } from '../src/index';
 import { defineSuite, resetData } from './suite';
 
@@ -90,6 +104,55 @@ describe.skipIf(!url)('Neon driver against local Postgres', () => {
     expect(accounts.reduce((sum, a) => sum + a!.chips, 0)).toBe(ids.length * START_CHIPS);
     expect(accounts.reduce((sum, a) => sum + a!.matchesPlayed, 0)).toBe(30 * 4);
     expect(accounts.reduce((sum, a) => sum + a!.matchesWon, 0)).toBe(30);
+    await resetData(db);
+  });
+
+  it('books goals, claims, purchases and solo reports of the same players side by side', async () => {
+    const now = Date.UTC(2026, 0, 1, 12);
+    const ids = ['a', 'b', 'c', 'd'];
+    await Promise.all(ids.map((id) => ensureUser(db, { id, name: id })));
+    const active = activeGoals(now);
+    const goals = [...active.daily, ...active.weekly];
+    const stats = Object.fromEntries(ids.map((id) => [id, { roundsWon: 3, revolutions: 2, eightStops: 4, wheels: 2, jokersPlayed: 2, cardsPlayed: 40, finishedFirstRounds: 3 }]));
+    const claims: Promise<{ ok: boolean }>[] = [];
+    await Promise.all(
+      Array.from({ length: 24 }, async (_, n) => {
+        const players = ids.map((_, i) => ids[(i + n) % ids.length]!);
+        const matchId = `meta-${n}`;
+        await startMatch(db, { matchId, tableId: 't', ante: 100, mode: n % 2 ? 'ranked' : 'friends', players: players.map((id) => ({ id, bot: false })) });
+        const settle = () => settleMatch(db, { matchId, standings: players, stats }, now);
+        const who = players[0]!;
+        const [s1, s2] = await Promise.all([
+          settle(),
+          settle(),
+          recordSoloMatch(db, { matchId: `solo-${n % 6}`, player: who, place: 1, rounds: 1, level: 'easy', stats: stats[who] }, now),
+          buyItem(db, who, 'avatar-2', now),
+          equipItem(db, who, 'avatar-1'),
+          ...goals.map((g) => {
+            const claim = claimGoal(db, who, g.id, now);
+            claims.push(claim);
+            return claim;
+          }),
+        ]);
+        expect(s1.ok).toBe(true);
+        expect(s2).toEqual(s1);
+      }),
+    );
+    await Promise.all(claims);
+    for (const id of ids) {
+      const meta = (await getMeta(db, id, now))!;
+      // 24 matches each: every goal is long finished; whatever was claimed was paid exactly once.
+      const all = [...meta.goals.daily, ...meta.goals.weekly];
+      expect(all.every((g) => g.done)).toBe(true);
+      const paid = all.filter((g) => g.claimed).reduce((sum, g) => sum + g.reward, 0);
+      const rows = ((await db.orm.execute(sql`select reason, sum(delta)::int as total, count(*)::int as n from ledger where user_id = ${id} group by reason`)) as unknown as { rows: { reason: string; total: number; n: number }[] }).rows;
+      const by = Object.fromEntries(rows.map((r) => [r.reason, r]));
+      expect(by.goal?.total ?? 0).toBe(paid);
+      expect(by.goal?.n ?? 0).toBe(all.filter((g) => g.claimed).length);
+      expect(by.shop).toEqual({ reason: 'shop', total: -4000, n: 1 });
+      expect(meta.inventory.owned).toContain('avatar-2');
+      expect(rows.reduce((sum, r) => sum + r.total, 0)).toBe(meta.chips);
+    }
     await resetData(db);
   });
 });

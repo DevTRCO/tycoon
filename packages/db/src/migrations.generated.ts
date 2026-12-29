@@ -30,5 +30,25 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "CREATE INDEX \"users_rating_idx\" ON \"users\" USING btree (\"rating\" DESC NULLS LAST,\"matches_won\" DESC NULLS LAST);",
       "ALTER TABLE \"users\" ADD CONSTRAINT \"users_rating_non_negative\" CHECK (\"users\".\"rating\" >= 0);"
     ]
+  },
+  {
+    "tag": "0002_ordinary_brood",
+    "statements": [
+      "CREATE TABLE \"goal_progress\" (\n\t\"user_id\" text NOT NULL,\n\t\"period\" text NOT NULL,\n\t\"goal_id\" text NOT NULL,\n\t\"progress\" integer DEFAULT 0 NOT NULL,\n\t\"claimed_at\" timestamp with time zone,\n\tCONSTRAINT \"goal_progress_user_id_period_goal_id_pk\" PRIMARY KEY(\"user_id\",\"period\",\"goal_id\"),\n\tCONSTRAINT \"goal_progress_non_negative\" CHECK (\"goal_progress\".\"progress\" >= 0)\n);",
+      "CREATE TABLE \"season_claims\" (\n\t\"user_id\" text NOT NULL,\n\t\"season_id\" text NOT NULL,\n\t\"step\" integer NOT NULL,\n\t\"claimed_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"season_claims_user_id_season_id_step_pk\" PRIMARY KEY(\"user_id\",\"season_id\",\"step\")\n);",
+      "CREATE TABLE \"season_progress\" (\n\t\"user_id\" text NOT NULL,\n\t\"season_id\" text NOT NULL,\n\t\"points\" integer DEFAULT 0 NOT NULL,\n\tCONSTRAINT \"season_progress_user_id_season_id_pk\" PRIMARY KEY(\"user_id\",\"season_id\"),\n\tCONSTRAINT \"season_progress_non_negative\" CHECK (\"season_progress\".\"points\" >= 0)\n);",
+      "CREATE TABLE \"solo_matches\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"place\" integer NOT NULL,\n\t\"rounds\" integer NOT NULL,\n\t\"level\" text NOT NULL,\n\t\"points\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"user_equipped\" (\n\t\"user_id\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"item_id\" text NOT NULL,\n\tCONSTRAINT \"user_equipped_user_id_kind_pk\" PRIMARY KEY(\"user_id\",\"kind\")\n);",
+      "CREATE TABLE \"user_items\" (\n\t\"user_id\" text NOT NULL,\n\t\"item_id\" text NOT NULL,\n\t\"source\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"user_items_user_id_item_id_pk\" PRIMARY KEY(\"user_id\",\"item_id\")\n);",
+      "ALTER TABLE \"ledger\" DROP CONSTRAINT \"ledger_reason_valid\";",
+      "ALTER TABLE \"goal_progress\" ADD CONSTRAINT \"goal_progress_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"season_claims\" ADD CONSTRAINT \"season_claims_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"season_progress\" ADD CONSTRAINT \"season_progress_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"solo_matches\" ADD CONSTRAINT \"solo_matches_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"user_equipped\" ADD CONSTRAINT \"user_equipped_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"user_items\" ADD CONSTRAINT \"user_items_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"solo_matches_user_idx\" ON \"solo_matches\" USING btree (\"user_id\",\"created_at\");",
+      "ALTER TABLE \"ledger\" ADD CONSTRAINT \"ledger_reason_valid\" CHECK (\"ledger\".\"reason\" in ('signup', 'daily_bonus', 'refill', 'ante', 'payout', 'refund', 'goal', 'season', 'shop'));"
+    ]
   }
 ];

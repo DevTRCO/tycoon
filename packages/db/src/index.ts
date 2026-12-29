@@ -18,5 +18,23 @@ export {
   settleMatch,
   startMatch,
 } from './ops';
+export {
+  buyItem,
+  claimGoal,
+  claimSeasonStep,
+  equipItem,
+  getInventory,
+  getLook,
+  getMeta,
+  recordSoloMatch,
+} from './meta';
+export type {
+  BuyItemResult,
+  ClaimGoalResult,
+  ClaimSeasonResult,
+  EquipItemResult,
+  Inventory,
+  SoloMatchResult,
+} from './meta';
 export type { Account, LeaderboardEntry, SettleMatchResult, StartMatchResult } from './ops';
 export type { LedgerReason, MatchMode, MatchPlayer, MatchStatus, RatingChange } from './schema';

@@ -1,4 +1,5 @@
 import type { BotLevel, ErrorCode, GameEvent, PlayerId, PlayerView } from '@tycoon/engine';
+import type { Look, MatchStats } from './meta';
 
 export const MAX_SEATS = 4;
 export const NAME_MAX_LENGTH = 16;
@@ -45,6 +46,8 @@ export interface Seat {
   name: string;
   bot: boolean;
   connected: boolean;
+  /** What a human has equipped, as far as others see it. Bots have none; so do tickets from before looks existed. */
+  look?: Look;
 }
 
 /**
@@ -67,6 +70,8 @@ export interface TicketPayload {
   table: string;
   /** Chip balance when the ticket was issued; lets the table turn away players who cannot afford the stake. */
   chips: number;
+  /** Equipped avatar, card back and table when the ticket was issued. */
+  look?: Look;
   /** Epoch seconds. */
   exp: number;
 }
@@ -153,8 +158,25 @@ export type MatchCall =
       /** Solo matches never reach the web app. Absent (older table server) means 'ranked'. */
       mode?: 'ranked' | 'friends';
     }
-  | { kind: 'settle'; matchId: string; standings: PlayerId[] }
-  | { kind: 'refund'; matchId: string };
+  | {
+      kind: 'settle';
+      matchId: string;
+      standings: PlayerId[];
+      /** Per human, for goals. Absent from older table servers. */
+      stats?: Record<PlayerId, MatchStats>;
+    }
+  | { kind: 'refund'; matchId: string }
+  /** A finished solo match: counts for goals and the season, never for chips or rating. Idempotent per matchId. */
+  | {
+      kind: 'solo';
+      matchId: string;
+      player: PlayerId;
+      /** 1-based final place. */
+      place: number;
+      rounds: Rounds;
+      level: BotLevel;
+      stats: MatchStats;
+    };
 
 export type MatchCallResult =
   | { ok: true; net?: Record<PlayerId, number>; rating?: Record<PlayerId, RatingChange> | null }

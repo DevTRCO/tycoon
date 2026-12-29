@@ -6,12 +6,23 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
-export const LEDGER_REASONS = ['signup', 'daily_bonus', 'refill', 'ante', 'payout', 'refund'] as const;
+export const LEDGER_REASONS = [
+  'signup',
+  'daily_bonus',
+  'refill',
+  'ante',
+  'payout',
+  'refund',
+  'goal',
+  'season',
+  'shop',
+] as const;
 export type LedgerReason = (typeof LEDGER_REASONS)[number];
 
 export const MATCH_STATUSES = ['started', 'settled', 'refunded'] as const;
@@ -67,7 +78,7 @@ export const ledger = pgTable(
   (t) => [
     check(
       'ledger_reason_valid',
-      sql`${t.reason} in ('signup', 'daily_bonus', 'refill', 'ante', 'payout', 'refund')`,
+      sql`${t.reason} in ('signup', 'daily_bonus', 'refill', 'ante', 'payout', 'refund', 'goal', 'season', 'shop')`,
     ),
     // Match bookings carry a match id, everything else must not.
     check(
@@ -111,5 +122,115 @@ export const matches = pgTable(
   ],
 );
 
-export const schema = { users, ledger, matches };
+/**
+ * Progress on one goal in one period (`d:YYYY-MM-DD` or `w:YYYY-Www`). A new period simply
+ * starts new rows; old ones stay as history.
+ */
+export const goalProgress = pgTable(
+  'goal_progress',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    period: text('period').notNull(),
+    goalId: text('goal_id').notNull(),
+    progress: integer('progress').notNull().default(0),
+    /** Set once, when the reward was paid. */
+    claimedAt: timestamp('claimed_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.period, t.goalId] }),
+    check('goal_progress_non_negative', sql`${t.progress} >= 0`),
+  ],
+);
+
+/** Season points per user and season (`YYYY-MM`). A new season starts from no row. */
+export const seasonProgress = pgTable(
+  'season_progress',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    seasonId: text('season_id').notNull(),
+    points: integer('points').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.seasonId] }),
+    check('season_progress_non_negative', sql`${t.points} >= 0`),
+  ],
+);
+
+/** One row per claimed step of the season track; the key makes a claim pay once. */
+export const seasonClaims = pgTable(
+  'season_claims',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    seasonId: text('season_id').notNull(),
+    step: integer('step').notNull(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.seasonId, t.step] })],
+);
+
+export const ITEM_SOURCES = ['shop', 'season'] as const;
+export type ItemSource = (typeof ITEM_SOURCES)[number];
+
+/** Cosmetics a user owns beyond the defaults everybody has. */
+export const userItems = pgTable(
+  'user_items',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    itemId: text('item_id').notNull(),
+    source: text('source', { enum: ITEM_SOURCES }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId] })],
+);
+
+/** The equipped item per kind; no row means the default of that kind. */
+export const userEquipped = pgTable(
+  'user_equipped',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    kind: text('kind').notNull(),
+    itemId: text('item_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
+
+/** Finished solo matches; the key makes the report of one count once. No chips, no rating. */
+export const soloMatches = pgTable(
+  'solo_matches',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    place: integer('place').notNull(),
+    rounds: integer('rounds').notNull(),
+    level: text('level').notNull(),
+    /** Season points this match brought (0 once the daily allowance is used up). */
+    points: integer('points').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [index('solo_matches_user_idx').on(t.userId, t.createdAt)],
+);
+
+export const schema = {
+  users,
+  ledger,
+  matches,
+  goalProgress,
+  seasonProgress,
+  seasonClaims,
+  userItems,
+  userEquipped,
+  soloMatches,
+};
 export type Schema = typeof schema;

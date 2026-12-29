@@ -23,7 +23,7 @@ function fromBase64Url(text: string) {
   }
 }
 
-async function hmacKey(secret: string): Promise<CryptoKey> {
+async function hmacKey(secret: string) {
   if (secret.length < 16) throw new Error('Token secret must be at least 16 characters');
   return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
     'sign',

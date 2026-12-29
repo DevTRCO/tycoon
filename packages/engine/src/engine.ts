@@ -370,6 +370,8 @@ function play(
       formerTycoon !== player
     ) {
       state.bankrupt = formerTycoon;
+      // The discarded hand is out of the round; counting it as seen keeps deckCounts - seen equal to the cards still held.
+      state.seen = [...(state.seen ?? []), ...state.hands[formerTycoon]!.map((c) => c.id)];
       state.hands[formerTycoon] = [];
       events.push({ type: 'bankrupt', player: formerTycoon });
     }

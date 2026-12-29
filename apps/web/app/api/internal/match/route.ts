@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { refundMatch, settleMatch, startMatch } from '@tycoon/db';
-import { verifyToken, type MatchCall, type MatchCallResult } from '@tycoon/protocol';
+import { recordSoloMatch, refundMatch, settleMatch, startMatch } from '@tycoon/db';
+import { cleanStats, cleanStatsRecord, verifyToken, type MatchCall, type MatchCallResult } from '@tycoon/protocol';
 import { db, secret } from '../../../../lib/server';
 
 /**
@@ -31,9 +31,22 @@ export async function POST(request: NextRequest) {
       mode,
     });
   } else if (call.kind === 'settle') {
-    result = await settleMatch(database, { matchId: call.matchId, standings: call.standings });
+    // Stats only feed the goals: cleaned to known counters in 0..500 for players of this match, never a reason to refuse.
+    const stats = cleanStatsRecord(call.stats, Array.isArray(call.standings) ? call.standings : []);
+    result = await settleMatch(database, { matchId: call.matchId, standings: call.standings, stats });
   } else if (call.kind === 'refund') {
     result = await refundMatch(database, call.matchId);
+  } else if (call.kind === 'solo') {
+    // Goals and season only; chips, rating and the match counters stay as they are.
+    const solo = await recordSoloMatch(database, {
+      matchId: call.matchId,
+      player: call.player,
+      place: call.place,
+      rounds: call.rounds,
+      level: call.level,
+      stats: cleanStats(call.stats),
+    });
+    result = solo.ok ? { ok: true } : { ok: false, error: solo.error };
   } else {
     result = { ok: false, error: 'unknownKind' };
   }

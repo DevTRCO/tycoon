@@ -56,3 +56,8 @@ export function isSameOrigin(request: NextRequest): boolean {
     return false;
   }
 }
+
+/** True for a POST a page of this site sent itself with a JSON body. */
+export function isJsonPost(request: NextRequest): boolean {
+  return isSameOrigin(request) && Boolean(request.headers.get('content-type')?.startsWith('application/json'));
+}

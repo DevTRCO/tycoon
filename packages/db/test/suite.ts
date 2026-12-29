@@ -6,24 +6,42 @@ import {
   REFILL_AMOUNT,
   START_CHIPS,
   START_RATING,
+  buyItem,
   claimDailyBonus,
+  claimGoal,
+  claimSeasonStep,
   ensureUser,
+  equipItem,
   getAccount,
+  getInventory,
+  getLook,
+  getMeta,
   leaderboard,
   migrate,
+  recordSoloMatch,
   refillIfBroke,
   refundMatch,
   settleMatch,
   startMatch,
 } from '../src/index';
 import type { Db } from '../src/index';
-import { ledger, matches, users } from '../src/schema';
+import { goalProgress, ledger, matches, seasonProgress, users } from '../src/schema';
+import {
+  SEASON_DUPLICATE_CHIPS,
+  SEASON_STEPS,
+  SOLO_SEASON_MATCHES_PER_DAY,
+  activeGoals,
+  emptyStats,
+} from '@tycoon/protocol';
+import type { GoalDef, MatchStats } from '@tycoon/protocol';
 
 const T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 
 /** Empties all data tables (keeps the schema) so one database can serve many tests. */
 export async function resetData(db: Db): Promise<void> {
-  await db.orm.execute(sql`truncate table ledger, matches, users restart identity cascade`);
+  await db.orm.execute(
+    sql`truncate table goal_progress, season_progress, season_claims, user_items, user_equipped, solo_matches, ledger, matches, users restart identity cascade`,
+  );
 }
 
 /** Runs the whole behavioural suite against whatever database `open` provides (must be empty). */
@@ -635,6 +653,368 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         expect(board[3]).toMatchObject({ id: 'rich', chips: START_CHIPS + DAILY_BONUS, rating: 1000 });
         expect((await leaderboard(db, 2)).map((u) => u.id)).toEqual(['star', 'winner']);
         expect(await leaderboard(db, 0)).toHaveLength(1);
+      });
+    });
+
+    // -----------------------------------------------------------------------
+    // goals, season, cosmetics
+
+    const DAY = 24 * 60 * 60 * 1000;
+    /** Stats that move a goal with this metric by `n` (for the place based ones the place does it). */
+    function statsFor(goal: GoalDef, n: number): MatchStats {
+      const stats = emptyStats();
+      const key = (
+        {
+          roundsWon: 'roundsWon',
+          firstFinishes: 'finishedFirstRounds',
+          revolutions: 'revolutions',
+          eightStops: 'eightStops',
+          wheels: 'wheels',
+          jokers: 'jokersPlayed',
+          cards: 'cardsPlayed',
+        } as const
+      )[goal.metric as 'roundsWon'];
+      if (key) stats[key] = n;
+      return stats;
+    }
+    const everything = (n: number): MatchStats => ({
+      roundsWon: n,
+      revolutions: n,
+      eightStops: n,
+      wheels: n,
+      jokersPlayed: n,
+      cardsPlayed: n,
+      finishedFirstRounds: n,
+    });
+    /** One friends match of a and b against two bots, a first, settled at `now` with `stats` for a. */
+    async function playMatch(id: string, now: number, stats: MatchStats | undefined, mode: 'ranked' | 'friends' = 'friends') {
+      expect((await startMatch(db, four(id, 100, mode))).ok).toBe(true);
+      return settleMatch(db, { matchId: id, standings: ['a', 'bot1', 'bot2', 'b'], stats: stats ? { a: stats } : undefined }, now);
+    }
+    const meta = async (id: string, now: number) => (await getMeta(db, id, now))!;
+    const goalIn = async (id: string, now: number, goalId: string) => {
+      const m = await meta(id, now);
+      return [...m.goals.daily, ...m.goals.weekly].find((g) => g.id === goalId)!;
+    };
+    const setPoints = (userId: string, seasonId: string, points: number) =>
+      db.orm
+        .insert(seasonProgress)
+        .values({ userId, seasonId, points })
+        .onConflictDoUpdate({ target: [seasonProgress.userId, seasonProgress.seasonId], set: { points } });
+
+    describe('goals', () => {
+      it('shows three daily and three weekly goals with no progress for a new player', async () => {
+        await signup('a');
+        const m = await meta('a', T0);
+        const active = activeGoals(T0);
+        expect(m.goals.daily.map((g) => g.id)).toEqual(active.daily.map((g) => g.id));
+        expect(m.goals.weekly.map((g) => g.id)).toEqual(active.weekly.map((g) => g.id));
+        expect(m.goals.daily).toHaveLength(3);
+        expect(m.goals.weekly).toHaveLength(3);
+        for (const g of [...m.goals.daily, ...m.goals.weekly]) {
+          expect(g).toMatchObject({ progress: 0, claimed: false, done: false });
+          expect(g.target).toBeGreaterThan(0);
+        }
+        expect(m.goals.dailyResetsAt).toBe(Date.UTC(2026, 0, 2));
+        expect(m.goals.weeklyResetsAt).toBe(Date.UTC(2026, 0, 5)); // 2026-01-01 is a Thursday
+        expect(m.chips).toBe(START_CHIPS);
+        expect(await getMeta(db, 'nobody', T0)).toBeNull();
+      });
+
+      it('moves every active goal once per match, however often the match is settled', async () => {
+        await signup('a', 'b');
+        const active = activeGoals(T0);
+        const all = [...active.daily, ...active.weekly];
+        const first = await playMatch('m1', T0, everything(1));
+        expect(first.ok).toBe(true);
+        const after = await meta('a', T0);
+        // a came first with one of everything: every goal moved by exactly one.
+        for (const g of [...after.goals.daily, ...after.goals.weekly]) expect(g.progress, g.id).toBe(1);
+        // b came last without stats: only the "play matches" kind of goal moved.
+        const other = await meta('b', T0);
+        for (const g of [...other.goals.daily, ...other.goals.weekly]) {
+          const def = all.find((d) => d.id === g.id)!;
+          expect(g.progress, g.id).toBe(def.metric === 'matches' ? 1 : 0);
+        }
+
+        expect(await settleMatch(db, { matchId: 'm1', standings: ['a', 'bot1', 'bot2', 'b'], stats: { a: everything(5) } }, T0)).toEqual(first);
+        expect(await meta('a', T0)).toEqual(after);
+        await expectInvariant();
+      });
+
+      it('caps progress at the target and ignores broken stats', async () => {
+        await signup('a', 'b');
+        const goal = activeGoals(T0).daily[2]!;
+        await playMatch('m1', T0, statsFor(goal, 400));
+        expect(await goalIn('a', T0, goal.id)).toMatchObject({ progress: goal.target, done: true, claimed: false });
+
+        const junk = { wheels: -3, cardsPlayed: 1.5, jokersPlayed: 'many', eightStops: null, roundsWon: Infinity, extra: 9 };
+        expect((await startMatch(db, four('m2'))).ok).toBe(true);
+        const res = await settleMatch(db, { matchId: 'm2', standings: ['bot1', 'bot2', 'b', 'a'], stats: { b: junk, zzz: everything(9) } }, T0);
+        expect(res.ok).toBe(true);
+        const m = await meta('b', T0);
+        for (const g of [...m.goals.daily, ...m.goals.weekly]) expect(g.progress).toBeLessThanOrEqual(2);
+        expect(await db.orm.select().from(goalProgress).where(eq(goalProgress.userId, 'zzz'))).toHaveLength(0);
+      });
+
+      it('pays a finished goal once and gives season points for it', async () => {
+        await signup('a', 'b');
+        const goal = activeGoals(T0).daily[2]!;
+        expect(await claimGoal(db, 'a', goal.id, T0)).toEqual({ ok: false, error: 'notDone' });
+        await playMatch('m1', T0, statsFor(goal, goal.target));
+        const chips = await chipsOf('a');
+        const points = (await meta('a', T0)).season.points;
+
+        expect(await claimGoal(db, 'a', goal.id, T0 + 1000)).toEqual({ ok: true, chips: goal.reward, points: 20 });
+        expect(await chipsOf('a')).toBe(chips + goal.reward);
+        expect(await goalIn('a', T0, goal.id)).toMatchObject({ done: true, claimed: true });
+        expect((await meta('a', T0)).season.points).toBe(points + 20);
+
+        expect(await claimGoal(db, 'a', goal.id, T0 + 2000)).toEqual({ ok: false, error: 'claimed' });
+        const twice = await Promise.all([claimGoal(db, 'a', goal.id, T0), claimGoal(db, 'a', goal.id, T0)]);
+        expect(twice.every((r) => !r.ok)).toBe(true);
+        expect(await chipsOf('a')).toBe(chips + goal.reward);
+        expect((await ledgerRows('a')).filter((r) => r.reason === 'goal')).toMatchObject([{ delta: goal.reward, matchId: null }]);
+        expect((await meta('a', T0)).season.points).toBe(points + 20);
+
+        expect(await claimGoal(db, 'a', 'no-such-goal', T0)).toEqual({ ok: false, error: 'notFound' });
+        // b has not finished it.
+        expect(await claimGoal(db, 'b', goal.id, T0)).toEqual({ ok: false, error: 'notDone' });
+        await expect(claimGoal(db, 'nobody', goal.id, T0)).rejects.toThrow(/unknown user/);
+        await expectInvariant();
+      });
+
+      it('pays concurrent claims of one goal once', async () => {
+        await signup('a', 'b');
+        const goal = activeGoals(T0).weekly[2]!;
+        await playMatch('m1', T0, statsFor(goal, goal.target));
+        const chips = await chipsOf('a');
+        const results = await Promise.all(Array.from({ length: 6 }, () => claimGoal(db, 'a', goal.id, T0)));
+        expect(results.filter((r) => r.ok)).toHaveLength(1);
+        expect(await chipsOf('a')).toBe(chips + goal.reward);
+        expect((await meta('a', T0)).season.points).toBe(12 + 80);
+        await expectInvariant();
+      });
+
+      it('starts daily goals afresh every UTC day and weekly goals every Monday', async () => {
+        await signup('a', 'b');
+        const active = activeGoals(T0);
+        await playMatch('m1', T0, everything(1));
+        const lateToday = Date.UTC(2026, 0, 1, 23, 59, 59);
+        const tomorrow = Date.UTC(2026, 0, 2, 0, 0, 1);
+        const monday = Date.UTC(2026, 0, 5, 0, 0, 1);
+        expect((await meta('a', lateToday)).goals.daily.every((g) => g.progress === 1)).toBe(true);
+
+        const next = await meta('a', tomorrow);
+        expect(next.goals.daily.every((g) => g.progress === 0 && !g.done && !g.claimed)).toBe(true);
+        expect(next.goals.dailyResetsAt).toBe(Date.UTC(2026, 0, 3));
+        // Still the same week: weekly goals and their progress stay.
+        expect(next.goals.weekly.map((g) => [g.id, g.progress])).toEqual(active.weekly.map((g) => [g.id, 1]));
+        expect(next.goals.weeklyResetsAt).toBe(Date.UTC(2026, 0, 5));
+
+        const week = await meta('a', monday);
+        expect(week.goals.weekly.every((g) => g.progress === 0)).toBe(true);
+        expect(week.goals.weeklyResetsAt).toBe(Date.UTC(2026, 0, 12));
+
+        // A match on the next day counts for that day only.
+        await playMatch('m2', tomorrow, everything(1));
+        expect((await meta('a', tomorrow)).goals.daily.every((g) => g.progress === 1)).toBe(true);
+        expect((await meta('a', tomorrow)).goals.weekly.every((g) => g.progress === 2 || g.target === 1)).toBe(true);
+        expect((await meta('a', lateToday)).goals.daily.every((g) => g.progress === 1)).toBe(true);
+
+        // A goal finished yesterday can no longer be claimed today, not even if it is active again.
+        const done = active.daily.find((g) => g.target === 1);
+        if (done) {
+          const result = await claimGoal(db, 'a', done.id, monday + 30 * DAY);
+          expect(result.ok).toBe(false);
+        }
+        // Old rows are kept.
+        const periods = new Set((await db.orm.select().from(goalProgress).where(eq(goalProgress.userId, 'a'))).map((r) => r.period));
+        expect(periods).toEqual(new Set(['d:2026-01-01', 'd:2026-01-02', 'w:2026-W01']));
+      });
+
+      it('does not move goals or the season for a refunded match', async () => {
+        await signup('a', 'b');
+        await startMatch(db, four('m1'));
+        await refundMatch(db, 'm1');
+        expect(await settleMatch(db, { matchId: 'm1', standings: ['a', 'bot1', 'bot2', 'b'], stats: { a: everything(3) } }, T0)).toEqual({ ok: false, error: 'refunded' });
+        const m = await meta('a', T0);
+        expect([...m.goals.daily, ...m.goals.weekly].every((g) => g.progress === 0)).toBe(true);
+        expect(m.season.points).toBe(0);
+      });
+    });
+
+    describe('solo matches', () => {
+      const solo = (matchId: string, stats: MatchStats = everything(1), place = 1) => ({ matchId, player: 'a', place, rounds: 3, level: 'hard', stats });
+
+      it('count for daily goals and the season only, once per match id', async () => {
+        await signup('a');
+        const before = await getAccount(db, 'a', T0);
+        expect(await recordSoloMatch(db, solo('s1'), T0)).toEqual({ ok: true, counted: true });
+        const after = await meta('a', T0);
+        expect(after.goals.daily.every((g) => g.progress === 1)).toBe(true);
+        expect(after.goals.weekly.every((g) => g.progress === 0)).toBe(true);
+        expect(after.season.points).toBe(2);
+
+        expect(await recordSoloMatch(db, solo('s1', everything(9)), T0 + 5000)).toEqual({ ok: true, counted: false });
+        expect(await meta('a', T0)).toEqual(after);
+        // No chips, no rating, no match counters, no ledger row.
+        expect(await getAccount(db, 'a', T0)).toEqual(before);
+        expect(await ledgerRows('a')).toHaveLength(1);
+        expect(await db.orm.select().from(matches)).toHaveLength(0);
+        await expectInvariant();
+      });
+
+      it('stop giving season points after the daily allowance, until the next day', async () => {
+        await signup('a');
+        for (let i = 0; i < SOLO_SEASON_MATCHES_PER_DAY + 3; i++) {
+          expect((await recordSoloMatch(db, solo(`s${i}`, emptyStats(), 4), T0 + i)).ok).toBe(true);
+        }
+        expect((await meta('a', T0)).season.points).toBe(2 * SOLO_SEASON_MATCHES_PER_DAY);
+        await recordSoloMatch(db, solo('next-day', emptyStats(), 4), T0 + DAY);
+        expect((await meta('a', T0 + DAY)).season.points).toBe(2 * SOLO_SEASON_MATCHES_PER_DAY + 2);
+      });
+
+      it('reject unknown players and malformed reports without booking anything', async () => {
+        await signup('a');
+        expect(await recordSoloMatch(db, { ...solo('s1'), player: 'nobody' }, T0)).toEqual({ ok: false, error: 'unknownUser' });
+        for (const bad of [{ place: 0 }, { place: 5 }, { place: 1.5 }, { rounds: 9 }, { matchId: '' }, { matchId: 'x'.repeat(65) }, { level: 7 }]) {
+          expect(await recordSoloMatch(db, { ...solo('s1'), ...bad } as never, T0)).toEqual({ ok: false, error: 'badInput' });
+        }
+        expect((await meta('a', T0)).season.points).toBe(0);
+      });
+    });
+
+    describe('season', () => {
+      it('gives points per match by mode and place', async () => {
+        await signup('a', 'b');
+        await playMatch('m1', T0, undefined, 'ranked'); // a first of four, b last
+        expect((await meta('a', T0)).season).toMatchObject({ id: '2026-01', points: 25, endsAt: Date.UTC(2026, 1, 1) });
+        expect((await meta('b', T0)).season.points).toBe(10);
+        await playMatch('m2', T0, undefined, 'friends');
+        expect((await meta('a', T0)).season.points).toBe(25 + 12);
+        expect((await meta('b', T0)).season.points).toBe(10 + 5);
+      });
+
+      it('hands out each reached step once', async () => {
+        await signup('a');
+        const start = await meta('a', T0);
+        expect(start.season.steps).toHaveLength(10);
+        expect(start.season.steps.map((s) => s.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        expect(start.season.steps.every((s) => !s.claimed && !s.reachable)).toBe(true);
+        expect(await claimSeasonStep(db, 'a', 1, T0)).toEqual({ ok: false, error: 'notReached' });
+        expect(await claimSeasonStep(db, 'a', 0, T0)).toEqual({ ok: false, error: 'notFound' });
+        expect(await claimSeasonStep(db, 'a', 11, T0)).toEqual({ ok: false, error: 'notFound' });
+
+        await setPoints('a', '2026-01', SEASON_STEPS[3]!.threshold);
+        const reached = await meta('a', T0);
+        expect(reached.season.steps.map((s) => s.reachable)).toEqual([true, true, true, true, false, false, false, false, false, false]);
+
+        expect(await claimSeasonStep(db, 'a', 1, T0)).toEqual({ ok: true, reward: { kind: 'chips', amount: 500 }, chips: 500 });
+        expect(await claimSeasonStep(db, 'a', 1, T0)).toEqual({ ok: false, error: 'claimed' });
+        expect(await chipsOf('a')).toBe(START_CHIPS + 500);
+        expect((await ledgerRows('a')).filter((r) => r.reason === 'season')).toMatchObject([{ delta: 500 }]);
+
+        // Step 4 is an item: it lands in the inventory, no chips move.
+        expect(await claimSeasonStep(db, 'a', 4, T0)).toEqual({ ok: true, reward: { kind: 'item', id: 'avatar-4' }, chips: 0 });
+        expect((await getInventory(db, 'a')).owned).toContain('avatar-4');
+        expect(await chipsOf('a')).toBe(START_CHIPS + 500);
+        expect(await claimSeasonStep(db, 'a', 5, T0)).toEqual({ ok: false, error: 'notReached' });
+        const steps = (await meta('a', T0)).season.steps;
+        expect(steps.map((s) => s.claimed)).toEqual([true, false, false, true, false, false, false, false, false, false]);
+
+        const many = await Promise.all(Array.from({ length: 5 }, () => claimSeasonStep(db, 'a', 2, T0)));
+        expect(many.filter((r) => r.ok)).toHaveLength(1);
+        expect(await chipsOf('a')).toBe(START_CHIPS + 500 + 1000);
+        await expectInvariant();
+      });
+
+      it('starts a new season every month and keeps the old one', async () => {
+        await signup('a');
+        await setPoints('a', '2026-01', 400);
+        expect((await claimSeasonStep(db, 'a', 4, T0)).ok).toBe(true);
+        const february = Date.UTC(2026, 1, 1, 0, 0, 1);
+        const next = await meta('a', february);
+        expect(next.season).toMatchObject({ id: '2026-02', points: 0, endsAt: Date.UTC(2026, 2, 1) });
+        expect(next.season.steps.every((s) => !s.claimed && !s.reachable)).toBe(true);
+        expect(await claimSeasonStep(db, 'a', 1, february)).toEqual({ ok: false, error: 'notReached' });
+        // The item earned last season stays; earning it again pays chips instead.
+        expect(next.inventory.owned).toContain('avatar-4');
+        await setPoints('a', '2026-02', 400);
+        expect(await claimSeasonStep(db, 'a', 4, february)).toEqual({
+          ok: true,
+          reward: { kind: 'item', id: 'avatar-4' },
+          chips: SEASON_DUPLICATE_CHIPS,
+        });
+        expect(await chipsOf('a')).toBe(START_CHIPS + SEASON_DUPLICATE_CHIPS);
+        expect((await meta('a', T0)).season).toMatchObject({ id: '2026-01', points: 400 });
+        await expectInvariant();
+      });
+    });
+
+    describe('cosmetics', () => {
+      it('everybody owns and wears the defaults', async () => {
+        await signup('a');
+        const defaults = { cardBack: 'deck-back-1', cardFace: 'deck-face-1', avatar: 'avatar-1', table: 'table-1' };
+        expect(await getInventory(db, 'a')).toEqual({ owned: ['deck-back-1', 'deck-face-1', 'avatar-1', 'table-1'], equipped: defaults });
+        expect(await getInventory(db, 'nobody')).toEqual({ owned: ['deck-back-1', 'deck-face-1', 'avatar-1', 'table-1'], equipped: defaults });
+        expect(await getLook(db, 'a')).toEqual({ avatar: 'avatar-1', cardBack: 'deck-back-1', table: 'table-1' });
+        const m = await meta('a', T0);
+        expect(m.inventory.equipped).toEqual(defaults);
+        expect(m.shop).toHaveLength(15);
+        expect(m.shop.find((i) => i.id === 'deck-back-1')).toEqual({ id: 'deck-back-1', kind: 'cardBack', name: 'Eye', price: 0, seasonOnly: false, owned: true, equipped: true });
+        expect(m.shop.find((i) => i.id === 'deck-face-2')).toEqual({ id: 'deck-face-2', kind: 'cardFace', name: 'Woodcut', price: null, seasonOnly: true, owned: false, equipped: false });
+        expect(m.shop.filter((i) => i.owned).map((i) => i.id)).toEqual(m.inventory.owned);
+      });
+
+      it('buys an item for its price, once', async () => {
+        await signup('a');
+        expect(await buyItem(db, 'a', 'avatar-2', T0)).toEqual({ ok: true, price: 4000, chips: START_CHIPS - 4000 });
+        expect(await chipsOf('a')).toBe(START_CHIPS - 4000);
+        expect((await getInventory(db, 'a')).owned).toContain('avatar-2');
+        expect((await ledgerRows('a')).filter((r) => r.reason === 'shop')).toMatchObject([{ delta: -4000, matchId: null }]);
+
+        expect(await buyItem(db, 'a', 'avatar-2', T0)).toEqual({ ok: false, error: 'owned' });
+        expect(await buyItem(db, 'a', 'avatar-1', T0)).toEqual({ ok: false, error: 'owned' }); // default
+        expect(await buyItem(db, 'a', 'hat-9', T0)).toEqual({ ok: false, error: 'notFound' });
+        expect(await buyItem(db, 'a', 'table-2', T0)).toEqual({ ok: false, error: 'seasonOnly' });
+        expect(await buyItem(db, 'a', 'deck-back-3', T0)).toEqual({ ok: false, error: 'tooPoor' }); // 12000 > 6000
+        await expect(buyItem(db, 'nobody', 'avatar-2', T0)).rejects.toThrow(/unknown user/);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 4000);
+        expect((await ledgerRows('a')).filter((r) => r.reason === 'shop')).toHaveLength(1);
+        await expectInvariant();
+      });
+
+      it('debits concurrent purchases of one item once and never overdraws', async () => {
+        await signup('a');
+        const same = await Promise.all(Array.from({ length: 5 }, () => buyItem(db, 'a', 'deck-back-2', T0)));
+        expect(same.filter((r) => r.ok)).toHaveLength(1);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 6000);
+        // 4000 left: only one of the two 4000 items fits.
+        const two = await Promise.all([buyItem(db, 'a', 'avatar-2', T0), buyItem(db, 'a', 'avatar-3', T0)]);
+        expect(two.filter((r) => r.ok)).toHaveLength(1);
+        expect(two.find((r) => !r.ok)).toEqual({ ok: false, error: 'tooPoor' });
+        expect(await chipsOf('a')).toBe(0);
+        await expectInvariant();
+      });
+
+      it('equips only what is owned', async () => {
+        await signup('a');
+        expect(await equipItem(db, 'a', 'avatar-2')).toEqual({ ok: false, error: 'notOwned' });
+        expect(await equipItem(db, 'a', 'hat-9')).toEqual({ ok: false, error: 'notFound' });
+        await buyItem(db, 'a', 'avatar-2', T0);
+        await buyItem(db, 'a', 'deck-back-2', T0);
+        const worn = await equipItem(db, 'a', 'avatar-2');
+        expect(worn).toEqual({ ok: true, equipped: { cardBack: 'deck-back-1', cardFace: 'deck-face-1', avatar: 'avatar-2', table: 'table-1' } });
+        await equipItem(db, 'a', 'deck-back-2');
+        expect(await getLook(db, 'a')).toEqual({ avatar: 'avatar-2', cardBack: 'deck-back-2', table: 'table-1' });
+        const m = await meta('a', T0);
+        expect(m.shop.filter((i) => i.equipped).map((i) => i.id)).toEqual(['deck-back-2', 'deck-face-1', 'avatar-2', 'table-1']);
+        // Back to the default, which needs no purchase.
+        expect((await equipItem(db, 'a', 'avatar-1')).ok).toBe(true);
+        expect((await getLook(db, 'a')).avatar).toBe('avatar-1');
+        await expect(equipItem(db, 'nobody', 'avatar-1')).rejects.toThrow(/unknown user/);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 10000);
       });
     });
 

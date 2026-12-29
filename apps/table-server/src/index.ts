@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  JOKER_RANK,
   applyAction,
   chooseBotAction,
   createMatch,
@@ -22,8 +23,11 @@ import {
   EMOTE_INTERVAL_MS,
   MAX_SEATS,
   STAKES,
+  MATCH_STAT_MAX,
   TABLE_ID_PATTERN,
+  cleanLook,
   cleanName,
+  emptyStats,
   parseLevel,
   parseMode,
   parseRounds,
@@ -32,8 +36,10 @@ import {
   verifyToken,
   type ClientMessage,
   type Emote,
+  type Look,
   type MatchCall,
   type MatchCallResult,
+  type MatchStats,
   type Mode,
   type RatingChange,
   type RejectReason,
@@ -57,6 +63,8 @@ interface Env {
 interface Person {
   id: PlayerId;
   name: string;
+  /** Equipped cosmetics from the player's latest ticket; bots have none. */
+  look?: Look;
 }
 
 interface TableData {
@@ -92,6 +100,8 @@ interface TableData {
   left: string[];
   /** Since when no human has been connected, if so. */
   emptySince: number | null;
+  /** What each human did in the running match; sent along when it is settled, for goals. */
+  stats: Record<PlayerId, MatchStats>;
 }
 
 const BOT_DELAY_MS = 1100;
@@ -106,6 +116,8 @@ const AUTO_START_MAX_MS = 45_000;
 const SETTLE_RETRY_MS = 5_000;
 const SETTLE_RETRY_MAX_MS = 5 * 60_000;
 const EMPTY_TABLE_TTL_MS = 60_000;
+/** A solo report that takes longer is given up on; the table must not hang on it. */
+const SOLO_REPORT_TIMEOUT_MS = 4_000;
 const BOT_NAMES = ['Mika', 'Juno', 'Raban'];
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -201,6 +213,7 @@ export class Table extends DurableObject<Env> {
             rounds: stored.rounds ?? 3,
             level: stored.level ?? 'normal',
             rating: stored.rating ?? null,
+            stats: stored.stats ?? {},
           }
         : null;
     }
@@ -222,6 +235,8 @@ export class Table extends DurableObject<Env> {
     }
     const pid = ticket.pid;
     const name = cleanName(ticket.name);
+    // Ids are checked against the catalogue; a ticket from before looks existed carries none.
+    const look = cleanLook(ticket.look) ?? undefined;
 
     let data = await this.load();
     // With chips enabled, nobody sits down at a table they cannot afford.
@@ -243,7 +258,7 @@ export class Table extends DurableObject<Env> {
         rounds: mode === 'ranked' ? 3 : parseRounds(query.get('rounds')),
         level: mode === 'solo' ? parseLevel(query.get('level')) : 'normal',
         hostId: pid,
-        humans: [{ id: pid, name }],
+        humans: [{ id: pid, name, look }],
         bots: [],
         match: null,
         matchId: null,
@@ -259,18 +274,22 @@ export class Table extends DurableObject<Env> {
         settleAttempts: 0,
         emptySince: null,
         left: [],
+        stats: {},
       };
       this.data = data;
     } else {
       const seat = data.humans.find((h) => h.id === pid);
-      if (seat) seat.name = name;
+      if (seat) {
+        seat.name = name;
+        seat.look = look;
+      }
       // A solo table belongs to the player who opened it.
       else if (data.mode === 'solo') return this.reject('full', CLOSE_NO_SEAT);
       else if (data.match || this.starting) return this.reject('inProgress', CLOSE_NO_SEAT);
       else if (data.humans.length >= MAX_SEATS) return this.reject('full', CLOSE_NO_SEAT);
       else if (!affords(data.stake)) return this.reject('noChips', CLOSE_NO_SEAT);
       else {
-        data.humans.push({ id: pid, name });
+        data.humans.push({ id: pid, name, look });
         if (data.visibility === 'public') {
           data.autoStartAt = Math.min(now + AUTO_START_MS, Math.max(data.openedAt + AUTO_START_MAX_MS, now + 1000));
         }
@@ -399,6 +418,42 @@ export class Table extends DurableObject<Env> {
     await this.advance(data, result);
   }
 
+  /**
+   * Counts what the humans did, from the engine's events. A seat counts whoever moves its cards
+   * (the player, or the bot logic covering a timeout or a lost connection), except after the
+   * player left the match for good.
+   */
+  private countStats(data: TableData, events: GameEvent[]): void {
+    const rules = data.match?.rules;
+    const of = (id: PlayerId): MatchStats | null => {
+      if (data.left.includes(id) || !data.humans.some((h) => h.id === id)) return null;
+      return (data.stats[id] ??= emptyStats());
+    };
+    const add = (id: PlayerId, key: keyof MatchStats, n = 1) => {
+      const stats = of(id);
+      if (stats) stats[key] = Math.min(MATCH_STAT_MAX, stats[key] + n);
+    };
+    let last: PlayerId | null = null;
+    for (const event of events) {
+      if (event.type === 'played') {
+        last = event.player;
+        add(event.player, 'cardsPlayed', event.cards.length);
+        add(event.player, 'jokersPlayed', event.cards.filter((c) => c.rank === JOKER_RANK).length);
+        const eights =
+          event.cards.some((c) => c.rank === 8) && event.cards.every((c) => c.rank === 8 || c.rank === JOKER_RANK);
+        if (eights && rules?.eightStop) add(event.player, 'eightStops');
+      } else if (event.type === 'wheelStop') {
+        add(event.player, 'wheels');
+      } else if (event.type === 'revolution') {
+        if (last) add(last, 'revolutions');
+      } else if (event.type === 'finished') {
+        if (event.place === 1) add(event.player, 'finishedFirstRounds');
+      } else if (event.type === 'roundEnded') {
+        if (event.placement[0]) add(event.placement[0], 'roundsWon');
+      }
+    }
+  }
+
   // ---- match lifecycle ----------------------------------------------------
 
   private async start(data: TableData, requester?: WebSocket): Promise<void> {
@@ -473,6 +528,7 @@ export class Table extends DurableObject<Env> {
 
     data.bots = bots;
     data.left = [];
+    data.stats = Object.fromEntries(data.humans.map((h) => [h.id, emptyStats()]));
     data.matchId = matchId;
     data.match = createMatch({ players: shuffle(players, rng).map((p) => p.id), rules: { rounds: data.rounds } }, rng);
     data.settled = false;
@@ -504,6 +560,7 @@ export class Table extends DurableObject<Env> {
   private async advance(data: TableData, result: Extract<Result, { ok: true }>): Promise<void> {
     data.match = result.state;
     data.clock = Date.now();
+    this.countStats(data, result.events);
     if (result.state.phase === 'matchEnd') await this.settle(data);
     await this.afterChange(data, result.events);
     this.botEmote(data, result.events);
@@ -518,11 +575,18 @@ export class Table extends DurableObject<Env> {
   private async settle(data: TableData): Promise<void> {
     if (data.settled || !data.match || !data.matchId) return;
     if (!this.playsForChips(data)) {
+      await this.reportSolo(data, data.match, data.matchId);
       data.settled = true;
       return;
     }
     try {
-      const result = await this.callWeb({ kind: 'settle', matchId: data.matchId, standings: standings(data.match) });
+      const stats = Object.fromEntries(data.humans.map((h) => [h.id, data.stats[h.id] ?? emptyStats()]));
+      const result = await this.callWeb({
+        kind: 'settle',
+        matchId: data.matchId,
+        standings: standings(data.match),
+        stats,
+      });
       if (result.ok) {
         data.net = result.net ?? null;
         data.rating = data.mode === 'ranked' ? (result.rating ?? null) : null;
@@ -540,7 +604,37 @@ export class Table extends DurableObject<Env> {
     }
   }
 
-  private async callWeb(call: MatchCall): Promise<MatchCallResult> {
+  /**
+   * Tells the web app about a finished solo match so it counts for goals and the season.
+   * Nothing is owed here (no chips, no rating), so one retry is all it gets; the table never waits on it.
+   * A player who left the match for good gets no credit.
+   */
+  private async reportSolo(data: TableData, match: MatchState, matchId: string): Promise<void> {
+    const player = data.humans[0];
+    if (data.mode !== 'solo' || !this.env.WEB_ORIGIN || !player || data.left.includes(player.id)) return;
+    const place = standings(match).indexOf(player.id) + 1;
+    if (place < 1) return;
+    const call: MatchCall = {
+      kind: 'solo',
+      matchId,
+      player: player.id,
+      place,
+      rounds: data.rounds,
+      level: data.level,
+      stats: data.stats[player.id] ?? emptyStats(),
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const result = await this.callWeb(call, SOLO_REPORT_TIMEOUT_MS);
+        if (!result.ok) console.error('solo: rejected', result.error);
+        return;
+      } catch (error) {
+        console.error('solo: report failed', error);
+      }
+    }
+  }
+
+  private async callWeb(call: MatchCall, timeoutMs?: number): Promise<MatchCallResult> {
     const secret = this.env.TICKET_SECRET;
     if (!secret || !this.env.WEB_ORIGIN) throw new Error('Chips backend not configured');
     const token = await signToken({ ...call, exp: Math.floor(Date.now() / 1000) + 30 }, secret, 'match');
@@ -548,6 +642,7 @@ export class Table extends DurableObject<Env> {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       body: token,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     });
     if (!response.ok) throw new Error(`Chips backend answered ${response.status}`);
     return (await response.json()) as MatchCallResult;

@@ -91,7 +91,7 @@ export interface MatchState {
   scores: Record<PlayerId, number>;
   history: PlayerId[][];
   /**
-   * Ids of the cards played openly this round, in order. Public knowledge (everybody
+   * Ids of the cards played openly this round, in order, plus the discarded hand of a bankrupt player. Public knowledge (everybody
    * watched them go by); absent in states stored by older versions.
    */
   seen?: string[];
@@ -160,6 +160,7 @@ export interface PlayerView {
   /**
    * Card tracker: cards played face-up this round, counted per rank (3..15, 16 = joker, 17 = Wheel).
    * A joker played as a wild counts as a joker. Cards moved in the exchange are not included.
+   * The hand a bankrupt player has to throw away counts as seen too.
    */
   seen: Record<number, number>;
   /** How many cards of each rank the deck holds under these rules; remaining = deckCounts - seen. */
