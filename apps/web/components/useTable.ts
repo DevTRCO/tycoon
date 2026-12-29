@@ -107,6 +107,8 @@ export function useTable(tableId: string, create: { visibility: Visibility; stak
         } else if (msg.type === 'lobby') {
           setLobby(msg);
           setState(null);
+          // No match here (any more): nothing to come back to.
+          forgetActiveTable(tableId);
           setPassed([]);
         } else {
           setState(msg);
