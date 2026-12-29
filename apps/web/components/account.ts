@@ -23,7 +23,8 @@ export async function getJson<T>(url: string): Promise<{ status: number; data: T
     const response = await fetch(url, { cache: 'no-store' }).catch(() => null);
     status = response?.status ?? 0;
     if (response?.ok) return { status, data: (await response.json().catch(() => null)) as T | null };
-    if (status >= 400 && status < 500) break;
+    // A 4xx with a JSON body is the app's own answer and final; anything else came from the host and may pass on a retry.
+    if (status >= 400 && status < 500 && response?.headers.get('content-type')?.includes('json')) break;
   }
   return { status, data: null };
 }
