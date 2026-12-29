@@ -72,3 +72,17 @@ Einstellungen (Werte stehen nur bei den Diensten, nie im Repo):
 | Vercel | `NEXT_PUBLIC_TABLE_SERVER` | `wss://…workers.dev` des Tisch-Servers |
 | Cloudflare | `TICKET_SECRET` | wie bei Vercel |
 | Cloudflare | `WEB_ORIGIN` | Adresse der Vercel-App |
+
+## Test environment (branch `dev`)
+
+Every push to `dev` builds a preview with its own data. Nothing there touches the live game.
+
+| Part | Where |
+| --- | --- |
+| Web preview | https://tycoon-git-dev-devtrcos-projects.vercel.app |
+| Table server | `tycoon-table-server-dev` on Cloudflare |
+| Database | Neon branch `dev` |
+
+Deploy the dev table server from `apps/table-server` with `npx wrangler deploy --name tycoon-table-server-dev`.
+
+Art goes into `apps/web/public/art/`. The list of slots and sizes is in `apps/web/public/art/README.md`.
