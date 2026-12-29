@@ -1,6 +1,6 @@
 import { PickerScreen } from '../../components/Meta';
-import { SAMPLE_LOOK } from '../../components/meta-sample';
+import { en } from '../../components/strings';
 
 export default function LookPage() {
-  return <PickerScreen screen="look" title="Look" strap="Porträt und Tischfilz" groups={SAMPLE_LOOK} />;
+  return <PickerScreen screen="look" title={en.lookTitle} strap={en.lookStrap} kinds={['avatar', 'table']} />;
 }

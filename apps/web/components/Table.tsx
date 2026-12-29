@@ -2,19 +2,21 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { JOKER_RANK, analyzeSet, beats, isWheel, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
 import { tierFor, type BotLevel, type Emote, type Mode, type Rounds, type Stake, type Visibility } from '@tycoon/protocol';
-import { HTTP_SERVER, chips } from '../lib/config';
+import { HTTP_SERVER } from '../lib/config';
+import { ratingOf, useAccount } from './account';
 import { CardMotifs, CardView } from './CardView';
+import { Cutscene } from './Cutscene';
 import { EMOTE_LABEL, Emotes } from './Emotes';
 import { nextSuggestion, playableIds, suggestGives, suggestPlays, unseenByRank } from './hints';
 import { angleOf, prefersReducedMotion, type Origin } from './motion';
-import { RankBadge, Stars } from './parts';
+import { avatarSlot, RankBadge, Stars } from './parts';
 import { Pile } from './Pile';
 import { NameGate, Rejected, Room } from './Room';
 import { Seat } from './Seat';
-import { en } from './strings';
+import { chips, en, tierName } from './strings';
 import { LogSheet, RoundInfo } from './Sheets';
 import { initSound, isMuted, playSfx, setMuted } from './sound';
 import { Tracker } from './Tracker';
@@ -157,6 +159,9 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const stageHooks = useRef<StageHooks>({});
   const stage = useStage(state, stageHooks);
   const shown = stage.shown;
+  const { account } = useAccount();
+  const myTier = account ? tierName(tierFor(ratingOf(account))) : undefined;
+  const myId = state?.view.you;
 
   useEffect(() => {
     initSound();
@@ -170,6 +175,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
 
   stageHooks.current = {
     nameOf,
+    tagOf: (id) => (id === myId ? myTier : undefined),
     capture: (played) => {
       const table = root.current;
       if (!table) return;
@@ -316,11 +322,16 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   if (needsName) return <NameGate onDone={rejoin} />;
   if (rejected) return <Rejected reason={rejected} onRetry={rejoin} />;
   if (lobby) return <Room lobby={lobby} now={now} send={send} chipsError={error?.code === 'chipsUnavailable'} />;
+  // The cutscene keeps its place next to the screen, so it survives the change from "connecting" to the table.
+  const withCut = (screen: ReactNode) => (
+    <>
+      {screen}
+      {stage.cut && <Cutscene key={stage.cut.key} cut={stage.cut} onSkip={stage.skipCut} />}
+    </>
+  );
   if (!state || !shown) {
-    return (
-      <main className="stage center">
-        <p className="status">{connection === 'closed' ? en.reconnecting : en.connecting}</p>
-      </main>
+    return withCut(
+      <main className="stage center">{!stage.cut && <p className="status">{connection === 'closed' ? en.reconnecting : en.connecting}</p>}</main>,
     );
   }
 
@@ -429,7 +440,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
   const myRank = rankOf(meSeen.place);
   const idle = seen.phase === 'play' ? en.newTrick : seen.phase === 'exchange' ? en.exchange : '';
 
-  return (
+  return withCut(
     <main
       ref={root}
       className={`stage table${myTurn ? ' my-turn' : ''}${give ? ' giving' : ''}${stage.revolution ? ' revolution' : ''}`}
@@ -494,6 +505,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
               pos={positions[i] ?? 'mid'}
               name={seat.name}
               bot={seat.bot}
+              portrait={avatarSlot(seat.look)}
               emote={sayOf(seat.id)}
               title={p.title ? TITLE_LABEL[p.title] : en.titleNone}
               score={p.score}
@@ -651,16 +663,6 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
         </div>
       </section>
 
-      {stage.beat && (
-        <div className={`rev-beat ${stage.beat.active ? 'on' : 'off'}`} key={stage.beat.key} aria-hidden>
-          <div className="rev-wipe" />
-          <div className="rev-band">
-            <span>{stage.beat.active ? en.beatRevolution : en.beatCounter}</span>
-            <small>{stage.beat.active ? en.beatRevolutionSub : en.beatCounterSub}</small>
-          </div>
-        </div>
-      )}
-
       {overlayOpen && (
         <Results
           state={shown}
@@ -715,7 +717,7 @@ export function Table(props: { tableId: string; visibility: Visibility; stake: S
           </div>
         </div>
       )}
-    </main>
+    </main>,
   );
 }
 
@@ -766,7 +768,7 @@ function Results(props: {
             <RankBadge rating={rated.after} />
             <div className="rated-text">
               <span className="rated-tier">
-                <b>{ratedTier.name}</b>
+                <b>{tierName(ratedTier)}</b>
                 <Stars rating={rated.after} />
               </span>
               <span className="rated-bar" role="img" aria-label={ratedTier.next ? en.ratedToNext(ratedTier.next - rated.after) : en.ratedTopReached}>
@@ -777,7 +779,7 @@ function Results(props: {
               </span>
             </div>
             <span className={`rated-delta${ratedDelta < 0 ? ' minus' : ''}`}>
-              {ratedDelta > 0 ? '+' : ratedDelta < 0 ? '−' : '±'}
+              {ratedDelta > 0 ? '+' : ratedDelta < 0 ? '-' : '±'}
               {Math.abs(ratedDelta)}
             </span>
           </div>

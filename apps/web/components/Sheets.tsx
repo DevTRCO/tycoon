@@ -3,9 +3,8 @@
 import { useEffect, useRef } from 'react';
 import { WHEEL_RANK, wheelCount, type PlayerId, type Title } from '@tycoon/engine';
 import type { BotLevel, Mode } from '@tycoon/protocol';
-import { chips } from '../lib/config';
 import { setLabel } from './hints';
-import { en } from './strings';
+import { chips, en } from './strings';
 import type { LogEntry } from './useStage';
 import type { TableState } from './useTable';
 

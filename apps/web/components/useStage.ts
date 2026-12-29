@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { Card, GameEvent, PlayerId } from '@tycoon/engine';
+import { titlesFor, type Card, type GameEvent, type PlayerId, type Title } from '@tycoon/engine';
+import { cutMode } from './cut-settings';
+import { BANNER_MS, CUT_MS, CUT_SFX, STILL_MS, TITLE_LABEL, cutBlocks, rankChanged, sampleScene, scenes, type CutName, type CutScene, type CutState, type CutVariant, type TagOf } from './Cutscene';
 import { MAX_TRICK_PLAYS, T, prefersReducedMotion, type SweepReason, type TrickPlay } from './motion';
 import { playSfx } from './sound';
 import { en } from './strings';
@@ -11,8 +13,10 @@ import type { TableState } from './useTable';
  * Presentation layer between the server stream and the screen.
  *
  * The server sends complete states as fast as the game moves. The stage shows them one step at a
- * time (card lands, trick is held, pile is swept, revolution beat) so animations never overlap,
+ * time (card lands, trick is held, pile is swept, cutscene) so animations never overlap,
  * and keeps what the server does not send: the plays of the current trick.
+ * Cutscenes are sequenced here too: a scene is one more step of the queue, it is skipped when the
+ * queue is behind, and it gives way to a banner as soon as the game waits for you.
  * Input is never routed through the stage; the table reads legality from the live state.
  */
 export interface Stage {
@@ -23,10 +27,11 @@ export interface Stage {
   trickId: number;
   /** Who passed since their last play in this trick. */
   passed: PlayerId[];
-  /** Palette on screen; flips in the middle of the revolution beat. */
+  /** Palette on screen; flips in the middle of the revolution scene. */
   revolution: boolean;
   sweep: { key: number; reason: SweepReason; lead: PlayerId } | null;
-  beat: { key: number; active: boolean } | null;
+  /** The staged moment on screen, if any. */
+  cut: CutState | null;
   banner: { key: number; text: string; kind: 'plate' | 'cut' } | null;
   /** Latest event in words, for screen readers. */
   note: string;
@@ -84,6 +89,8 @@ export interface StageHooks {
   /** Called right before the screen changes, to measure where things are now. */
   capture?: (played: { player: PlayerId; cards: Card[] } | null) => void;
   nameOf?: (id: PlayerId) => string;
+  /** What the table knows about a player beyond the seat, e.g. your own tier. */
+  tagOf?: TagOf;
 }
 
 const EMPTY: Stage = {
@@ -93,7 +100,7 @@ const EMPTY: Stage = {
   passed: [],
   revolution: false,
   sweep: null,
-  beat: null,
+  cut: null,
   banner: null,
   note: '',
   dealKey: 0,
@@ -108,7 +115,27 @@ const MAX_LAG_MS = 1500;
 
 const sameCards = (a: Card[], b: Card[]) => a.length === b.length && a.every((c, i) => c.id === b[i]!.id);
 
-export function useStage(live: TableState | null, hooks: MutableRefObject<StageHooks>): Stage {
+/** Title a finishing place earns, e.g. first out of four is the tycoon. */
+function titleOfPlace(place: number, players: number): Title {
+  const order = Array.from({ length: players }, (_, i) => (i === place - 1 ? 'x' : `#${i}`));
+  return titlesFor(order)['x']!;
+}
+const TITLE_RANK: Title[] = ['tycoon', 'rich', 'commoner', 'poor', 'beggar'];
+
+/** Where an intro scene hands over to the table: the deal starts under the planes as they leave. */
+const INTRO_AT = 0.8;
+
+interface CutOptions {
+  /** Runs exactly once: at `at` of a full scene, at once for a banner or when no scene plays. */
+  mid?: () => void;
+  at?: number;
+  /** Keep the queue waiting for a banner too (it still never takes input). */
+  hold?: boolean;
+  force?: CutVariant;
+  note?: string;
+}
+
+export function useStage(live: TableState | null, hooks: MutableRefObject<StageHooks>): Stage & { skipCut: () => void } {
   const [stage, setStage] = useState<Stage>(EMPTY);
   const ref = useRef<Stage>(EMPTY);
   const queue = useRef<Item[]>([]);
@@ -119,7 +146,14 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
   const hurry = useRef<Item | null>(null);
   const waiter = useRef<(() => void) | null>(null);
   const counter = useRef(0);
-  const api = useRef<{ enqueue: (item: Item, urgent: boolean) => void; reset: () => void } | null>(null);
+  /** The game waits for you right now (your turn, or cards to give). */
+  const inputNow = useRef(false);
+  /** Key of the scene the player skipped. */
+  const skipped = useRef(0);
+  const api = useRef<{ enqueue: (item: Item, urgent: boolean) => void; reset: () => void; skip: () => void; giveWay: () => void } | null>(null);
+
+  const waitsForMe = !!live && ((live.view.phase === 'play' && live.view.turn === live.view.you) || (live.view.phase === 'exchange' && !!live.view.yourGive));
+  inputNow.current = waitsForMe;
 
   if (!api.current) {
     const commit = (patch: Partial<Stage>) => {
@@ -150,36 +184,94 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
       }, ms);
     };
 
+    /** What a scene would play as right now; null when it does not play at all. */
+    const cutVariant = (): CutVariant | null => {
+      if (hurry.current) return null;
+      const mode = cutMode();
+      if (mode === 'off') return null;
+      if (prefersReducedMotion()) return 'still';
+      return mode === 'short' || inputNow.current ? 'banner' : 'full';
+    };
+    const clearCut = (key: number) => {
+      if (ref.current.cut?.key === key) commit({ cut: null });
+    };
+
+    /**
+     * Plays a scene as one step of the queue and tells how it was shown. A full scene holds the queue
+     * for its length unless it is skipped; a banner does not, unless `hold` asks for it.
+     */
+    const showCut = async (scene: CutScene, alive: () => boolean, opts: CutOptions = {}): Promise<CutVariant | null> => {
+      const variant = opts.force ?? cutVariant();
+      if (!variant) {
+        opts.mid?.();
+        return null;
+      }
+      const key = ++counter.current;
+      const ms = variant === 'full' ? CUT_MS[scene.name] : variant === 'banner' ? Math.min(BANNER_MS, CUT_MS[scene.name]) : STILL_MS;
+      commit({ cut: { key, scene, variant, ms }, note: opts.note ?? (scene.who ? `${scene.title}. ${scene.who.name}` : scene.title) });
+      const cue = CUT_SFX[scene.name];
+      if (cue) playSfx(cue);
+      if (variant === 'banner' && !opts.hold) {
+        opts.mid?.();
+        setTimeout(() => clearCut(key), ms);
+        return variant;
+      }
+      const hold = (part: number) => (skipped.current === key ? Promise.resolve() : wait(ms * part));
+      const at = variant === 'full' ? (opts.at ?? 1) : 1;
+      await hold(at);
+      if (!alive()) return variant;
+      opts.mid?.();
+      if (at < 1) {
+        await hold(1 - at);
+        if (!alive()) return variant;
+      }
+      // A scene that gave way to a banner ends on its own timer.
+      if (skipped.current !== key) clearCut(key);
+      return variant;
+    };
+
     /** Trick end: hold the pile, sweep it to whoever leads next, open the next trick. */
     const sweep = async (reason: SweepReason, lead: PlayerId, alive: () => boolean) => {
       const reduce = prefersReducedMotion();
       const sharp = reason !== 'allPassed';
       const wheel = reason === 'wheelStop';
       if (!hurry.current && ref.current.trick.length) {
-        if (sharp) say(wheel ? en.callWheel : reason === 'eightStop' ? en.callEightStop : en.callSpadeThree, 'cut', 700);
-        await wait(sharp ? T.cutHold : T.hold);
-        if (!alive()) return;
-        if (!hurry.current) {
+        const length = reduce ? 170 : wheel ? T.wheel : sharp ? T.cut : T.sweep;
+        let sweptAt = 0;
+        const start = () => {
+          if (hurry.current) return;
+          sweptAt = performance.now();
           commit({ sweep: { key: ++counter.current, reason, lead } });
           playSfx(wheel ? 'wheel' : sharp ? 'eightStop' : 'sweep');
-          await wait(reduce ? 170 : wheel ? T.wheel : sharp ? T.cut : T.sweep);
-          if (!alive()) return;
+        };
+        const scene = wheel ? scenes.wheel() : reason === 'eightStop' ? scenes.eightStop() : null;
+        const variant = scene ? cutVariant() : null;
+        if (scene && variant && variant !== 'banner') {
+          // The cut: the scene slams in, the pile is cut off the table at its peak.
+          await showCut(scene, alive, { at: 0.5, mid: start, force: variant });
+        } else {
+          if (scene && variant) void showCut(scene, alive, { force: variant });
+          else if (sharp && !scene) say(en.callSpadeThree, 'cut', 700);
+          await wait(sharp ? T.cutHold : T.hold);
+          if (alive()) start();
         }
+        if (!alive()) return;
+        const left = sweptAt ? length - (performance.now() - sweptAt) : 0;
+        if (left > 0 && !hurry.current) await wait(left);
+        if (!alive()) return;
       }
       commit({ trick: [], passed: [], sweep: null, trickId: ref.current.trickId + 1 });
     };
 
-    /** Revolution: a band wipes across the table, the palette flips underneath it. */
+    /** Revolution: the scene wipes across the table, the palette flips underneath it at half time. */
     const beat = async (active: boolean, alive: () => boolean) => {
-      if (hurry.current) return commit({ revolution: active, beat: null });
-      commit({ beat: { key: ++counter.current, active }, note: active ? en.noteRevolution : en.noteCounter });
-      playSfx('revolution');
-      await wait(T.beat / 2);
-      if (!alive()) return;
-      commit({ revolution: active });
-      await wait(T.beat / 2);
-      if (!alive()) return;
-      commit({ beat: null });
+      if (!hurry.current && !cutVariant()) playSfx('revolution');
+      await showCut(scenes.revolution(active), alive, {
+        at: 0.5,
+        hold: true,
+        mid: () => commit({ revolution: active }),
+        note: active ? en.noteRevolution : en.noteCounter,
+      });
     };
 
     const land = async (alive: () => boolean) => {
@@ -213,24 +305,27 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
       const finished = msg.events.filter((e): e is Extract<GameEvent, { type: 'finished' }> => e.type === 'finished');
       const nameOf = (id: PlayerId) => hooks.current.nameOf?.(id) ?? '?';
 
-      const newRound = !prev.shown || prev.shown.view.round !== view.round || prev.shown.tableId !== msg.tableId;
+      // A rematch starts at round 1 again, so the round number alone does not tell a new round.
+      const before = prev.shown?.view.phase;
+      const restarted = (before === 'roundEnd' || before === 'matchEnd') && view.phase !== before;
+      const newRound = !prev.shown || prev.shown.view.round !== view.round || prev.shown.tableId !== msg.tableId || restarted;
       let { trick, passed, trickId, dealKey } = prev;
       if (newRound || started) {
         trick = [];
         passed = [];
         trickId++;
       }
+      /** A complete hand was just dealt: the round opens here. */
+      let fresh = false;
       if (newRound) {
         const dealt = view.players.reduce((sum, p) => sum + p.cardCount, 0);
         if (!view.pile && dealt >= 52 + view.rules.jokers) {
+          fresh = true;
           dealKey++;
-          if (!fast) playSfx('deal');
         }
       }
+      const intro = fresh && !fast ? (view.round === 1 ? scenes.matchStart(msg, hooks.current.tagOf) : scenes.roundStart(msg)) : null;
 
-      // A rematch starts at round 1 again, so the round number alone does not tell a new round.
-      const before = prev.shown?.view.phase;
-      const restarted = (before === 'roundEnd' || before === 'matchEnd') && view.phase !== before;
       let log = newRound || restarted ? [] : prev.log;
       if (msg.events.length) {
         // The trick end that follows a Wheel names it as the reason, so the Wheel's own event adds nothing.
@@ -239,8 +334,6 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
           .filter((entry): entry is LogEntry => !!entry);
         log = [...log, ...fresh].slice(-LOG_MAX);
       }
-
-      hooks.current.capture?.(played && !fast ? { player: played.player, cards: played.cards } : null);
 
       if (played) {
         const play: TrickPlay = { key: `${view.round}.${++counter.current}.${played.cards[0]!.id}`, by: played.player, cards: played.cards };
@@ -258,30 +351,55 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
             ? en.notePassYou
             : en.notePass(nameOf(passedEvent.player))
           : prev.note;
-      commit({
-        shown: msg,
-        trick,
-        passed,
-        trickId,
-        dealKey,
-        note,
-        log,
-        busy: true,
-        sweep: null,
-        // Without a revolution event the flag only changes when a new round resets it.
-        revolution: revolution ? prev.revolution : view.revolution,
-      });
+      const apply = () => {
+        hooks.current.capture?.(played && !fast ? { player: played.player, cards: played.cards } : null);
+        commit({
+          shown: msg,
+          trick,
+          passed,
+          trickId,
+          dealKey,
+          note,
+          log,
+          busy: true,
+          sweep: null,
+          // Without a revolution event the flag only changes when a new round resets it.
+          revolution: revolution ? prev.revolution : view.revolution,
+        });
+        if (fresh && !fast) playSfx('deal');
+      };
+      if (intro) {
+        // The opener plays over the old screen; the new hand is dealt as its planes leave.
+        commit({ busy: true });
+        await showCut(intro, alive, { at: INTRO_AT, mid: apply });
+        if (!alive()) return;
+      } else {
+        apply();
+      }
 
       if (played) {
         if (!fast) await land(alive);
         if (!alive()) return;
-        for (const event of finished) {
-          if (event.player === you) say(en.callOut(event.place), 'plate', 1300);
-          else commit({ note: en.noteOut(nameOf(event.player), event.place) });
-        }
-        if (bankrupt) say(bankrupt.player === you ? en.callBankruptYou : en.callBankrupt(nameOf(bankrupt.player)), 'plate', 1500);
         if (revolution) await beat(revolution.active, alive);
         if (!alive()) return;
+        // Going out and going bankrupt get their scene unless the round ends right here: then the ranking tells it.
+        const out = finished.find((event) => event.player === played.player);
+        if (out) {
+          const text = en.noteOut(nameOf(out.player), out.place);
+          if (ended) commit({ note: text });
+          else await showCut(scenes.finish(msg, out.player, out.place, TITLE_LABEL[titleOfPlace(out.place, msg.seats.length)]), alive, { note: text });
+          if (!alive()) return;
+        }
+        if (bankrupt) {
+          const text = bankrupt.player === you ? en.callBankruptYou : en.callBankrupt(nameOf(bankrupt.player));
+          if (ended) commit({ note: text });
+          else await showCut(scenes.bankrupt(msg, bankrupt.player), alive, { note: text });
+          if (!alive()) return;
+        }
+        if (!out && !ended && view.players.find((p) => p.id === played.player)?.cardCount === 1) {
+          await showCut(scenes.lastCard(msg, played.player), alive);
+          if (!alive()) return;
+        }
       } else if (passedEvent && !fast) {
         playSfx('pass');
       }
@@ -298,7 +416,30 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         await wait(T.roundEnd);
         if (!alive()) return;
         const order = matchEnded?.standings;
-        playSfx(!order ? 'roundEnd' : order[0] === you ? 'win' : order[order.length - 1] === you ? 'lose' : 'roundEnd');
+        if (order) {
+          // Match end: how it went for you, then what it did to your rank.
+          const shownAs = await showCut(scenes.matchEnd(msg, order), alive, { hold: true });
+          if (!alive()) return;
+          if (!shownAs && !hurry.current) playSfx(order[0] === you ? 'win' : order[order.length - 1] === you ? 'lose' : 'roundEnd');
+          const rating = msg.rating?.[you];
+          if (rating && rankChanged(rating)) {
+            await showCut(scenes.rank(rating), alive, { hold: true });
+            if (!alive()) return;
+          }
+        } else {
+          // Round end: the table reorders from how it stood going in to the new ranking.
+          const was = prev.shown?.view.players ?? [];
+          const rank = (id: PlayerId) => {
+            const title = was.find((p) => p.id === id)?.title;
+            return title ? TITLE_RANK.indexOf(title) : 9;
+          };
+          const seated = msg.seats.map((s) => s.id);
+          const mine = Math.max(0, seated.indexOf(you));
+          const entry = [...seated.slice(mine), ...seated.slice(0, mine)].sort((a, b) => rank(a) - rank(b));
+          const shownAs = await showCut(scenes.roundEnd(msg, ended.placement, titlesFor(ended.placement), entry), alive, { hold: true });
+          if (!alive()) return;
+          if (!shownAs && !hurry.current) playSfx('roundEnd');
+        }
       }
 
       // Whatever happened above, end on what the server says is on the table.
@@ -317,7 +458,6 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         trickId: final.length === 0 && now.trick.length > 0 ? now.trickId + 1 : now.trickId,
         revolution: view.revolution,
         sweep: null,
-        beat: null,
       });
     };
 
@@ -359,15 +499,40 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
         seen.current = null;
         commit({ ...EMPTY, dealKey: ref.current.dealKey, trickId: ref.current.trickId + 1 });
       },
+      /** The player ends the scene on screen. */
+      skip: () => {
+        const cut = ref.current.cut;
+        if (!cut || !cutBlocks(cut)) return;
+        skipped.current = cut.key;
+        commit({ cut: null });
+        waiter.current?.();
+      },
+      /** The game now waits for the player: a scene that covers the table shrinks to a banner and stops holding the queue. */
+      giveWay: () => {
+        const cut = ref.current.cut;
+        if (!cut || !cutBlocks(cut)) return;
+        skipped.current = cut.key;
+        commit({ cut: { ...cut, variant: 'banner', ms: BANNER_MS } });
+        setTimeout(() => clearCut(cut.key), BANNER_MS);
+        waiter.current?.();
+      },
     };
 
-    // Development only: stage the rare moments with fake data, e.g. __tycoonDebug.revolution().
+    // Development only: stage the rare moments with fake data, e.g. __tycoonDebug.revolution() or __tycoonDebug.cut('finish', { you: true }).
     if (process.env.NODE_ENV !== 'production' && typeof window !== 'undefined') {
       const push = (fx: (alive: () => boolean) => Promise<void>) =>
         api.current!.enqueue({ at: performance.now(), fx: async (alive) => { commit({ busy: true }); await fx(alive); } }, false);
       const SUITS = ['S', 'H', 'D', 'C'] as const;
       (window as unknown as { __tycoonDebug?: unknown }).__tycoonDebug = {
         stage: () => ref.current,
+        /** Plays one cutscene with sample content. `variant` overrides the setting, `you` makes it about you. */
+        cut: (name: CutName, opts: { you?: boolean; variant?: CutVariant } = {}) =>
+          push(async (alive) => {
+            // Unlike a real scene this one does not give way while the game waits for you, so it can be looked at.
+            const mode = cutMode();
+            const variant = opts.variant ?? (prefersReducedMotion() ? 'still' : mode === 'short' ? 'banner' : mode === 'off' ? undefined : 'full');
+            await showCut(sampleScene(name, ref.current.shown, opts), alive, { force: variant, hold: true });
+          }),
         revolution: (active = !ref.current.revolution) => push((alive) => beat(active, alive)),
         sweep: (reason: SweepReason = 'allPassed', lead?: PlayerId) =>
           push((alive) => sweep(reason, lead ?? ref.current.shown?.view.you ?? '', alive)),
@@ -402,6 +567,10 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
     api.current!.enqueue({ at: performance.now(), msg: live }, mine);
   }, [live]);
 
+  useEffect(() => {
+    if (waitsForMe) api.current!.giveWay();
+  }, [waitsForMe]);
+
   useEffect(
     () => () => {
       epoch.current++;
@@ -412,5 +581,5 @@ export function useStage(live: TableState | null, hooks: MutableRefObject<StageH
     [],
   );
 
-  return stage;
+  return { ...stage, skipCut: api.current.skip };
 }

@@ -7,7 +7,8 @@ import { useAccount, type Account } from '../components/account';
 import type { ArtSlot } from '../components/art-slots';
 import { Banner, Frame, Hud, Stack, Toggle, useGo } from '../components/Frame';
 import { activeTable, forgetActiveTable } from '../components/useTable';
-import { HTTP_SERVER, chips } from '../lib/config';
+import { chips, en } from '../components/strings';
+import { HTTP_SERVER } from '../lib/config';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const roomCode = () =>
@@ -15,26 +16,26 @@ const roomCode = () =>
 
 const MODE_INFO: Record<Mode, { title: string; strap: string; sub: string; tag: string; scene: ArtSlot; art: ArtSlot }> = {
   ranked: {
-    title: 'Ranglisten-Match',
-    strap: 'Um Chips und Rangpunkte',
-    sub: 'Gegen andere Spieler. Drei Runden, es geht um Chips und deinen Rang.',
-    tag: 'Rang',
+    title: en.rankedTitle,
+    strap: en.rankedStrap,
+    sub: en.rankedSub,
+    tag: en.rankedTag,
     scene: 'hero-ranked',
     art: 'banner-ranked',
   },
   solo: {
-    title: 'Solo',
-    strap: 'Gegen drei Bots · ohne Einsatz',
-    sub: 'Gegen drei Bots, sofort am Tisch. Ohne Einsatz, ohne Wertung.',
-    tag: 'Üben',
+    title: en.soloTitle,
+    strap: en.soloStrap,
+    sub: en.soloSub,
+    tag: en.soloTag,
     scene: 'hero-solo',
     art: 'banner-solo',
   },
   friends: {
-    title: 'Freunde',
-    strap: 'Privater Raum mit Code',
-    sub: 'Eigener Raum mit Code. Freie Plätze übernehmen Bots.',
-    tag: 'Raum',
+    title: en.friendsTitle,
+    strap: en.friendsStrap,
+    sub: en.friendsSub,
+    tag: en.friendsTag,
     scene: 'hero-friends',
     art: 'banner-friends',
   },
@@ -42,24 +43,25 @@ const MODE_INFO: Record<Mode, { title: string; strap: string; sub: string; tag: 
 const MODE_ORDER: Mode[] = ['ranked', 'solo', 'friends'];
 
 const LEVELS: { value: BotLevel; name: string; sub: string; art: ArtSlot }[] = [
-  { value: 'easy', name: 'Locker', sub: 'Die Bots spielen drauflos. Gut zum Reinkommen.', art: 'level-easy' },
-  { value: 'normal', name: 'Ernst', sub: 'Die Bots halten ihre starken Karten zusammen.', art: 'level-normal' },
-  { value: 'hard', name: 'Gnadenlos', sub: 'Die Bots zählen mit und nutzen jede Lücke.', art: 'level-hard' },
+  { value: 'easy', name: en.levelEasy, sub: en.levelEasySub, art: 'level-easy' },
+  { value: 'normal', name: en.levelNormal, sub: en.levelNormalSub, art: 'level-normal' },
+  { value: 'hard', name: en.levelHard, sub: en.levelHardSub, art: 'level-hard' },
 ];
 
 const ROUND_CHOICES: { value: Rounds; label: string }[] = [
-  { value: 1, label: '1 Runde' },
-  { value: 3, label: '3 Runden' },
+  { value: 1, label: en.roundsCount(1) },
+  { value: 3, label: en.roundsCount(3) },
 ];
 
 function StakeStack({ account, stake, onChange }: { account: Account; stake: Stake; onChange: (stake: Stake) => void }) {
   return (
-    <Stack label="Einsatz pro Match">
+    <Stack label={en.stakeLabel}>
       {STAKES.map((value) => (
         <Banner
           key={value}
-          name={`${chips(value)} Chips`}
-          sub={account.chips < value ? 'Dafür reichen deine Chips nicht.' : `Topf ${chips(value * 4)} · Sieg bringt +${chips(Math.floor(value * 4 * 0.55) - value)}`}
+          name={en.stakeName(chips(value))}
+          sub={account.chips < value ? en.stakeTooHigh : undefined}
+          facts={account.chips < value ? undefined : [en.stakePot(chips(value * 4)), en.stakeWin(chips(Math.floor(value * 4 * 0.55) - value))]}
           figure={<i className={`f-coins n${STAKES.indexOf(value) + 1}`} />}
           checked={stake === value}
           disabled={account.chips < value}
@@ -111,14 +113,14 @@ function Start() {
       go(`/tisch/${tableId}?mode=ranked&stake=${stake}`);
     } catch {
       setBusy(false);
-      setNote('Der Tisch-Server ist gerade nicht erreichbar.');
+      setNote(en.noteServerDown);
     }
   }
 
   function joinRoom(event: FormEvent) {
     event.preventDefault();
     const id = code.trim().toUpperCase();
-    if (!TABLE_ID_PATTERN.test(id)) return setNote('Bitte einen gültigen Raum-Code eingeben.');
+    if (!TABLE_ID_PATTERN.test(id)) return setNote(en.noteBadCode);
     go(`/tisch/${id}`);
   }
 
@@ -134,10 +136,10 @@ function Start() {
       )}
       {account && resume && (
         <div className="f-resume">
-          <span>Du sitzt noch in einem laufenden Match.</span>
+          <span>{en.resumeText}</span>
           <span className="f-resume-actions">
             <button type="button" className="btn primary" onClick={() => router.push(`/tisch/${resume}`)}>
-              Zurück zum Tisch
+              {en.resumeBack}
             </button>
             <button
               type="button"
@@ -147,16 +149,16 @@ function Start() {
                 setResume(null);
               }}
             >
-              Ausblenden
+              {en.resumeHide}
             </button>
           </span>
         </div>
       )}
       {account === null && (
         <p className="f-claim">
-          <span>Werde alle Karten los.</span>
-          <span>Steig auf.</span>
-          <span>Bleib oben.</span>
+          {en.startClaim.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
         </p>
       )}
     </>
@@ -176,15 +178,15 @@ function Start() {
   } else if (account === null) {
     side = (
       <form className="f-card" onSubmit={submitName}>
-        <h2>Neu am Tisch</h2>
+        <h2>{en.nameTitle}</h2>
         <label className="f-label" htmlFor="name">
-          Wie heißt du am Tisch?
+          {en.nameLabel}
         </label>
-        <input id="name" className="f-input" value={name} maxLength={NAME_MAX_LENGTH} placeholder="Gast" autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
+        <input id="name" className="f-input" value={name} maxLength={NAME_MAX_LENGTH} placeholder={en.namePlaceholder} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
         <button className="f-go" type="submit" disabled={acc.busy}>
-          Loslegen
+          {en.nameGo}
         </button>
-        <p className="f-fine">Gespielt wird um Spielgeld. Chips kann man weder kaufen noch auszahlen.</p>
+        <p className="f-fine">{en.playMoney}</p>
       </form>
     );
   } else if (!mode) {
@@ -195,12 +197,12 @@ function Start() {
         ))}
       </Stack>
     );
-    foot = <p className="f-fine">Gespielt wird um Spielgeld. Chips kann man weder kaufen noch auszahlen.</p>;
+    foot = <p className="f-fine">{en.playMoney}</p>;
   } else if (mode === 'ranked') {
     side = (
       <>
         <p className="f-fixed">
-          <b>3 Runden</b> mit Wertung
+          <b>{en.roundsCount(3)}</b> {en.rated}
         </p>
         <StakeStack account={account} stake={stake} onChange={setStake} />
       </>
@@ -208,18 +210,18 @@ function Start() {
     foot = (
       <>
         <button type="button" className="f-go" onClick={searchRanked} disabled={busy || !affordable}>
-          Spiel suchen
+          {en.findGame}
         </button>
         <button type="button" className="f-alt" onClick={() => go('/')}>
-          Zurück
+          {en.back}
         </button>
       </>
     );
   } else if (mode === 'solo') {
     side = (
       <>
-        <Toggle label="Runden" value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
-        <Stack label="Stärke der Bots">
+        <Toggle label={en.roundsLabel} value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
+        <Stack label={en.levelLabel}>
           {LEVELS.map((l) => (
             <Banner key={l.value} name={l.name} sub={l.sub} art={l.art} checked={level === l.value} onClick={() => setLevel(l.value)} />
           ))}
@@ -229,33 +231,33 @@ function Start() {
     foot = (
       <>
         <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=solo&rounds=${rounds}&level=${level}`)}>
-          Spiel starten
+          {en.startGame}
         </button>
-        <span className="f-free">Ohne Einsatz</span>
+        <span className="f-free">{en.noStake}</span>
         <button type="button" className="f-alt" onClick={() => go('/')}>
-          Zurück
+          {en.back}
         </button>
       </>
     );
   } else {
     side = (
       <>
-        <Toggle label="Runden" value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
+        <Toggle label={en.roundsLabel} value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
         <StakeStack account={account} stake={stake} onChange={setStake} />
       </>
     );
     foot = (
       <>
         <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=friends&stake=${stake}&rounds=${rounds}`)} disabled={!affordable}>
-          Raum öffnen
+          {en.openRoom}
         </button>
         <form className="f-join" onSubmit={joinRoom}>
           <label className="sr-only" htmlFor="code">
-            Raum-Code
+            {en.roomCode}
           </label>
-          <input id="code" className="f-input" value={code} placeholder="Raum-Code" maxLength={32} autoCapitalize="characters" autoComplete="off" onChange={(e) => setCode(e.target.value)} />
+          <input id="code" className="f-input" value={code} placeholder={en.roomCode} maxLength={32} autoCapitalize="characters" autoComplete="off" onChange={(e) => setCode(e.target.value)} />
           <button className="btn ghost" type="submit">
-            Raum beitreten
+            {en.joinRoom}
           </button>
         </form>
       </>
@@ -265,8 +267,9 @@ function Start() {
   return (
     <Frame
       screen={screen}
-      title={info?.title ?? 'Tycoon'}
-      strap={info?.strap ?? 'Daifugō · Das Kartenspiel um den Aufstieg'}
+      title={info?.title ?? en.appName}
+      strap={info?.strap ?? en.startStrap}
+      tags={mode === 'solo' ? [en.noStake] : undefined}
       scene={info?.scene ?? 'hero-start'}
       back={mode ? '/' : undefined}
       nav={go}

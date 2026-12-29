@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { Account as DbAccount } from '@tycoon/db';
-import { START_RATING } from '@tycoon/protocol';
+import { START_RATING, type Look } from '@tycoon/protocol';
+import { en } from './strings';
 
 /** The account as the API sends it; `rating` is absent on servers that predate ranked play. */
-export type Account = DbAccount & { rating?: number };
+export type Account = DbAccount & { rating?: number; look?: Look };
 
 interface SessionResponse {
   account: Account;
@@ -27,7 +28,7 @@ export function useAccount() {
       .then((data) => {
         if (gone) return;
         setAccount(data?.account ?? null);
-        if (data?.refilled) setNote('Du warst pleite. Wir haben dein Konto kostenlos aufgefüllt.');
+        if (data?.refilled) setNote(en.noteRefilled);
       })
       .catch(() => !gone && setAccount(null));
     return () => {
@@ -44,7 +45,7 @@ export function useAccount() {
     }).catch(() => null);
     setBusy(false);
     if (!response?.ok) {
-      setNote('Das hat nicht geklappt. Bitte noch einmal versuchen.');
+      setNote(en.saveFailed);
       return false;
     }
     const data = (await response.json()) as SessionResponse;
@@ -58,10 +59,13 @@ export function useAccount() {
     if (!response?.ok) return;
     const data = (await response.json()) as { granted: boolean; account: Account };
     setAccount(data.account);
-    setNote(data.granted ? 'Tagesbonus gutgeschrieben.' : 'Der Tagesbonus ist noch nicht wieder verfügbar.');
+    setNote(data.granted ? en.noteBonusGranted : en.noteBonusNotYet);
   }, []);
 
-  return { account, note, setNote, busy, saveName, claimBonus };
+  /** Takes over values another call already brought back (chips after a purchase, the equipped look). */
+  const patch = useCallback((values: Partial<Account>) => setAccount((now) => (now ? { ...now, ...values } : now)), []);
+
+  return { account, note, setNote, busy, saveName, claimBonus, patch };
 }
 
 export type AccountState = ReturnType<typeof useAccount>;

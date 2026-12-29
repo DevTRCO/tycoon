@@ -18,6 +18,8 @@ interface Props {
   /** Finished this round: place and title. */
   rank: { place: number; label: string } | null;
   bankrupt: boolean;
+  /** Art slot of the portrait a human has equipped. */
+  portrait?: ArtSlot;
   /** Reaction this player just sent. */
   emote: { key: number; text: string } | null;
 }
@@ -35,7 +37,7 @@ export function Seat(props: Props) {
   const last = !out && cardCount === 1;
   const backs = Math.min(cardCount, MAX_BACKS);
   const state = `${active ? ' active' : ''}${last ? ' last' : ''}${out ? ' done' : ''}${connected ? '' : ' off'}`;
-  const slot = (bot ? BOT_SLOTS[name] : undefined) ?? 'avatar-default';
+  const slot = (bot ? BOT_SLOTS[name] : props.portrait) ?? 'avatar-default';
   return (
     <div className={`seat pos-${pos}${state}`} data-seat={id}>
       <div className="seg" aria-hidden>

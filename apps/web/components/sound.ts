@@ -3,7 +3,7 @@
  * Stays silent until the first user gesture and never throws when audio is unavailable.
  */
 
-export type Sfx = 'card' | 'pass' | 'turn' | 'revolution' | 'eightStop' | 'sweep' | 'deal' | 'roundEnd' | 'win' | 'lose' | 'emote' | 'wheel';
+export type Sfx = 'card' | 'pass' | 'turn' | 'revolution' | 'eightStop' | 'sweep' | 'deal' | 'roundEnd' | 'win' | 'lose' | 'emote' | 'wheel' | 'intro' | 'whoosh' | 'slash' | 'warn' | 'stamp' | 'bust' | 'rankUp' | 'rankDown';
 
 const STORAGE_KEY = 'tycoon.muted';
 const MASTER = 0.22;
@@ -168,6 +168,52 @@ const RECIPES: Record<Sfx, (audio: AudioContext, out: AudioNode, t: number) => v
     for (let i = 0; i < 6; i++) noise(a, o, t + i * 0.045, 0.03, 1800 + i * 260, 0.5);
     tone(a, o, t, { freq: 180, to: 720, dur: 0.3, type: 'triangle', gain: 0.2 });
     tone(a, o, t, { at: 0.32, freq: 150, to: 60, dur: 0.22, type: 'sine', gain: 0.5 });
+  },
+  // Cutscene cues. Match opener: a low swell and four knocks, one per player.
+  intro: (a, o, t) => {
+    noise(a, o, t, 0.2, 500, 0.5);
+    tone(a, o, t, { freq: 98, to: 196, dur: 0.3, type: 'sawtooth', gain: 0.16 });
+    for (let i = 0; i < 4; i++) {
+      noise(a, o, t + 0.3 + i * 0.18, 0.05, 1600, 0.6);
+      tone(a, o, t, { at: 0.3 + i * 0.18, freq: 196 + i * 49, dur: 0.12, gain: 0.26 });
+    }
+  },
+  // A plane wiping in.
+  whoosh: (a, o, t) => {
+    noise(a, o, t, 0.2, 900, 0.5);
+    tone(a, o, t, { freq: 160, to: 420, dur: 0.2, type: 'sine', gain: 0.18 });
+    tone(a, o, t, { at: 0.2, freq: 523, dur: 0.16, gain: 0.26 });
+  },
+  // The blade of a sharp cut.
+  slash: (a, o, t) => {
+    noise(a, o, t, 0.08, 3200, 0.7);
+    tone(a, o, t, { freq: 900, to: 240, dur: 0.1, type: 'sawtooth', gain: 0.14 });
+  },
+  // Two short alarm pips.
+  warn: (a, o, t) => {
+    tone(a, o, t, { freq: 740, dur: 0.09, type: 'square', gain: 0.14 });
+    tone(a, o, t, { at: 0.14, freq: 740, dur: 0.12, type: 'square', gain: 0.14 });
+  },
+  // A rubber stamp coming down.
+  stamp: (a, o, t) => {
+    noise(a, o, t + 0.16, 0.09, 900, 0.9);
+    tone(a, o, t, { at: 0.16, freq: 130, to: 60, dur: 0.16, type: 'sine', gain: 0.6 });
+    tone(a, o, t, { at: 0.3, freq: 659, dur: 0.14, gain: 0.24 });
+    tone(a, o, t, { at: 0.42, freq: 880, dur: 0.22, gain: 0.24 });
+  },
+  // Coins dropping away.
+  bust: (a, o, t) => {
+    [880, 660, 494, 330, 196].forEach((freq, i) => tone(a, o, t, { at: i * 0.07, freq, to: freq * 0.8, dur: 0.1, type: 'square', gain: 0.12 }));
+    noise(a, o, t + 0.38, 0.2, 400, 0.8);
+    tone(a, o, t, { at: 0.38, freq: 90, to: 45, dur: 0.3, type: 'sine', gain: 0.6 });
+  },
+  rankUp: (a, o, t) => {
+    noise(a, o, t, 0.16, 1200, 0.4);
+    [392, 523, 659, 784, 1047].forEach((freq, i) => tone(a, o, t, { at: 0.3 + i * 0.1, freq, dur: i === 4 ? 0.45 : 0.14, gain: 0.3 }));
+  },
+  rankDown: (a, o, t) => {
+    noise(a, o, t, 0.16, 600, 0.4);
+    [523, 440, 349, 262].forEach((freq, i) => tone(a, o, t, { at: 0.3 + i * 0.14, freq, dur: i === 3 ? 0.4 : 0.18, type: 'sine', gain: 0.3 }));
   },
   lose: (a, o, t) => {
     [392, 349, 294, 220].forEach((freq, i) => tone(a, o, t, { at: i * 0.16, freq, dur: i === 3 ? 0.5 : 0.2, type: 'sine', gain: 0.32 }));

@@ -1,8 +1,31 @@
 /**
- * Every user-visible string of the table screen, English first. One flat object so a translation
- * pass can swap it out. Style: labels of one to three words, no separator dots, no dashes.
+ * Every user-visible string of the product, English first. One object so a translation pass can swap
+ * it out; keys are grouped by screen. Style: labels of one to three words, descriptions of one short
+ * sentence, no separator dots, no dashes, no exclamation marks outside the emotes.
  */
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Numbers as the product writes them: 10,000. */
+export const chips = (n: number) => n.toLocaleString('en-US');
+
+/** A time span as short text: "5 h", "40 min", "3 days". */
+const span = (ms: number) => {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  if (min < 60) return `${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} days`;
+};
+
+/** Display names of the rank tiers; the protocol only guarantees the ids. */
+const TIER_NAMES: Record<string, string> = {
+  dishwasher: 'Dishwasher',
+  merchant: 'Merchant',
+  banker: 'Banker',
+  magnate: 'Magnate',
+  tycoon: 'Tycoon',
+};
+export const tierName = (tier: { id: string; name: string }) => TIER_NAMES[tier.id] ?? tier.name;
 
 export const en = {
   // Titles of a round
@@ -29,7 +52,7 @@ export const en = {
 
   // Connection
   connecting: 'Connecting to the table',
-  reconnecting: 'Connection lost. Trying again',
+  reconnecting: 'Connection lost. Retrying',
   connectionLost: 'Offline',
 
   // Top bar
@@ -45,7 +68,7 @@ export const en = {
 
   // Tracker
   trackerCap: 'Unseen',
-  trackerLabel: 'Card tracker. Unseen cards per rank, weak to strong',
+  trackerLabel: 'Unseen cards per rank',
   trackerCell: (rank: string, left: number) => `${rank}: ${left} unseen`,
 
   // Seats
@@ -95,7 +118,7 @@ export const en = {
   hint: 'Hint',
   give: 'Give',
   keyPass: 'Key P',
-  keyHint: 'Key T. Press again for the next idea',
+  keyHint: 'Key T. Again for the next idea',
   keyEnter: 'Enter',
   keyClear: 'Clear',
   onlyPass: 'You can only pass',
@@ -165,18 +188,18 @@ export const en = {
   ruleWheelNote: 'Play anytime. Ends the trick.',
 
   // Stage call-outs
-  callEightStop: '8 stop!',
+  callEightStop: '8 stop',
   callWheel: 'Wheel',
-  callSpadeThree: '3♠ beats joker!',
-  callOut: (place: number) => `Out! Place ${place}`,
-  callBankruptYou: 'You are bankrupt!',
-  callBankrupt: (name: string) => `${name} is bankrupt!`,
+  callSpadeThree: '3♠ beats joker',
+  callOut: (place: number) => `Out. Place ${place}`,
+  callBankruptYou: 'You are bankrupt',
+  callBankrupt: (name: string) => `${name} is bankrupt`,
   beatRevolution: 'Revolution',
   beatRevolutionSub: 'Order reversed. 3 beats 2',
   beatCounter: 'Counter revolution',
   beatCounterSub: 'Back to normal',
-  noteRevolution: 'Revolution!',
-  noteCounter: 'Counter revolution!',
+  noteRevolution: 'Revolution',
+  noteCounter: 'Counter revolution',
   noteRevolutionOn: 'Revolution active.',
   notePlayYou: (n: number) => `You play ${plural(n, 'card', 'cards')}`,
   notePlay: (name: string, n: number) => `${name} plays ${plural(n, 'card', 'cards')}`,
@@ -199,10 +222,368 @@ export const en = {
   ratedToNext: (n: number) => `${n} points to the next star`,
   ratedTopReached: 'Top rank reached',
 
+  // ---------- Cutscenes ----------
+  cutRound: (n: number) => `Round ${n}`,
+  cutRoundOf: (n: number, of: number) => `Round ${n} of ${of}`,
+  cutDeal: 'Deal',
+  cutBot: 'Bot',
+  cutPlayer: 'Player',
+  cutEightStop: '8 stop',
+  cutEightStopSub: 'Trick over',
+  cutWheel: 'The Wheel',
+  cutWheelSub: 'Trick over',
+  cutLastCard: 'Last card',
+  cutLastCardYou: 'Your last card',
+  cutOut: 'Out',
+  cutPlace: (n: number) => `Place ${n}`,
+  cutBankrupt: 'Bankrupt',
+  cutBankruptSub: 'Title lost',
+  cutRoundEnd: (n: number) => `Round ${n} over`,
+  cutRankUp: 'Rank up',
+  cutRankDown: 'Rank down',
+  cutStarUp: 'Star gained',
+  cutStarDown: 'Star lost',
+  cutVictory: 'Victory',
+  cutVictorySub: 'First place',
+  cutDefeat: 'Defeat',
+  cutDefeatSub: 'Last place',
+  cutMatchOver: 'Match over',
+  cutSkip: 'Skip',
+  cutSkipHint: 'Click to skip',
+
+  // ---------- App ----------
+  appName: 'Tycoon',
+  appDescription: 'Tycoon card game with play money',
+  pageTitle: (screen: string) => (screen === 'Tycoon' ? 'Tycoon' : `${screen} | Tycoon`),
+
+  // ---------- Frame ----------
+  navLabel: 'Navigation',
+  navBack: 'Back',
+  navHome: 'Home',
+  navRules: 'Rules',
+  navMenu: 'Menu',
+  navBoard: 'Ranking',
+  navGoals: 'Goals',
+  navDeck: 'Deck',
+  navLook: 'Look',
+  navShop: 'Shop',
+  soon: 'Soon',
+
+  // ---------- HUD and profile ----------
+  hudProfileOpen: (name: string) => `Open profile of ${name}`,
+  hudProfileTitle: 'Profile and name',
+  hudChips: (amount: string) => `${amount} chips`,
+  hudChipsLoading: 'Loading chips',
+  hudBonus: 'Daily bonus',
+  hudBonusHours: (n: number) => `Bonus in ${n} h`,
+  hudBonusMinutes: (n: number) => `Bonus in ${n} min`,
+  rankLabel: (tier: string) => `Rank ${tier}`,
+  starsLabel: (n: number, of: number) => `${n} of ${of} stars`,
+  profileTitle: 'Profile',
+  profilePoints: 'Points',
+  profileGames: 'Games',
+  profileWins: 'Wins',
+  profileName: 'Your table name',
+  profileCuts: 'Cutscenes',
+  profileCutsFull: 'Full',
+  profileCutsShort: 'Short',
+  profileCutsOff: 'Off',
+  close: 'Close',
+  save: 'Save',
+  saveFailed: 'That did not work. Try again.',
+
+  // ---------- Account notes ----------
+  noteRefilled: 'You were broke. We refilled your chips.',
+  noteBonusGranted: 'Daily bonus added.',
+  noteBonusNotYet: 'Daily bonus is not ready yet.',
+  noteServerDown: 'Table server is unreachable.',
+  noteBadCode: 'Enter a valid room code.',
+
+  // ---------- Start ----------
+  startStrap: 'Daifugō card game',
+  startClaim: ['Shed every card.', 'Climb.', 'Stay on top.'],
+  playMoney: 'Play money only. No purchases, no payouts.',
+  resumeText: 'You have a match running.',
+  resumeBack: 'Back to table',
+  resumeHide: 'Hide',
+  nameTitle: 'New here',
+  nameLabel: 'Your table name',
+  namePlaceholder: 'Guest',
+  nameGo: 'Play',
+  back: 'Back',
+
+  // ---------- Mode options ----------
+  rankedTitle: 'Ranked',
+  rankedStrap: 'Chips and rank points',
+  rankedSub: 'Three rounds for chips and rank.',
+  rankedTag: 'Rank',
+  soloTitle: 'Solo',
+  soloStrap: 'Three bots',
+  soloSub: 'Three bots. No stake, no rating.',
+  soloTag: 'Practice',
+  friendsTitle: 'Friends',
+  friendsStrap: 'Private room',
+  friendsSub: 'Private room. Bots fill empty seats.',
+  friendsTag: 'Room',
+  levelEasySub: 'Bots play loose. Good to learn.',
+  levelNormalSub: 'Bots hold strong cards back.',
+  levelHardSub: 'Bots count cards and punish gaps.',
+  levelLabel: 'Bot level',
+  roundsLabel: 'Rounds',
+  roundsCount: (n: number) => plural(n, 'round', 'rounds'),
+  stakeLabel: 'Stake per match',
+  stakeName: (amount: string) => `${amount} chips`,
+  stakePot: (amount: string) => `Pot ${amount}`,
+  stakeWin: (amount: string) => `Win +${amount}`,
+  stakeTooHigh: 'Not enough chips',
+  rated: 'Rated',
+  noStake: 'No stake',
+  findGame: 'Find match',
+  startGame: 'Start game',
+  openRoom: 'Open room',
+  roomCode: 'Room code',
+  joinRoom: 'Join room',
+
+  // ---------- Table refused ----------
+  rejectTitle: 'No seat',
+  rejectStrap: 'Table is taken',
+  rejectHead: 'No seat here',
+  rejectBadTicket: 'Sign in at the table failed.',
+  rejectFull: 'This table is full.',
+  rejectInProgress: 'A match is already running here.',
+  rejectReplaced: 'You opened this table in another tab.',
+  rejectNoChips: 'Not enough chips for this stake.',
+  rejectPlayHere: 'Play here',
+  toHome: 'Home',
+
+  // ---------- Invite (name gate) ----------
+  gateTitle: 'Invite',
+  gateStrap: 'A seat is open',
+  gateHead: 'You are invited',
+  gateGo: 'Take a seat',
+
+  // ---------- Rooms ----------
+  seatsLabel: 'Seats',
+  seatYou: 'You',
+  seatHost: 'Host',
+  seatAway: 'Away',
+  seatSearching: 'Searching',
+  seatOpen: 'Open',
+  seatBotHint: 'A bot takes over',
+  roomChipsWarn: 'Chips could not be booked. Start again.',
+  roomCopyPrompt: 'Copy this link',
+  roomShuffling: 'Shuffling the cards',
+  roomNoRating: 'No stake, no rating.',
+  roomLeave: 'Leave',
+  roomCancel: 'Cancel',
+  matchTitle: 'Matchmaking',
+  matchStrap: 'Ranked match',
+  matchStake: (amount: string) => `Stake ${amount}`,
+  matchPoints: (amount: string) => `${amount} points`,
+  matchTimer: 'Search time',
+  matchFull: 'Table is full. Starting now.',
+  matchStartIn: (s: number) => `Start in ${s} s`,
+  matchSeated: (n: number, of: number) => `${n} of ${of} seated`,
+  matchSearching: 'Looking for players',
+  matchStartBots: (n: number) => `Start with ${plural(n, 'bot', 'bots')}`,
+  matchStartNow: 'Start now',
+  friendsShare: 'Share the code',
+  friendsCopied: 'Copied',
+  friendsCopy: 'Copy link',
+  friendsStakeEach: 'chips each',
+  friendsPerMatch: 'per match',
+  friendsPayout: 'Pot split: 55, 30, 15, 0 percent.',
+  friendsHostStarts: 'Host starts the game',
+
+  // ---------- Ranking ----------
+  boardTitle: 'Ranking',
+  boardStrap: 'Top 20 by rank points',
+  boardFailed: 'Ranking could not load.',
+  boardEmpty: 'Nobody has played yet.',
+  boardPlace: 'Place',
+  boardName: 'Name',
+  boardRank: 'Rank',
+  boardPoints: 'Points',
+  boardWinsGames: 'Wins / Games',
+  boardWinsGamesShort: 'W / G',
+  boardChips: 'Chips',
+  boardYou: 'You',
+
+  // ---------- Goals, Deck, Look, Shop ----------
+  metaLoading: 'Loading',
+  metaFailed: 'Could not load. Try again.',
+  metaRetry: 'Retry',
+  metaErrForbidden: 'Not allowed.',
+  metaErrNoSession: 'Session expired. Reload the page.',
+  metaErrBadRequest: 'That request was not valid.',
+  metaErrNotFound: 'That item does not exist.',
+  metaErrNotDone: 'Goal not finished yet.',
+  metaErrNotReached: 'Not enough season points.',
+  metaErrClaimed: 'Already claimed.',
+  metaErrOwned: 'You own this already.',
+  metaErrNotOwned: 'You do not own this.',
+  metaErrTooPoor: 'Too few chips.',
+  metaErrSeasonOnly: 'Season reward. Not for sale.',
+  metaErrOther: 'That did not work. Try again.',
+  goalsTitle: 'Goals',
+  goalsStrap: 'Daily, weekly, season',
+  goalsToday: 'Today',
+  goalsWeek: 'This week',
+  goalsClaim: 'Claim',
+  goalsClaimed: 'Claimed',
+  goalsProgress: (n: number, of: number) => `${n} / ${of}`,
+  resetsIn: (ms: number) => `Resets in ${span(ms)}`,
+  endsIn: (ms: number) => `Ends in ${span(ms)}`,
+  seasonTitle: 'Season',
+  seasonPoints: (n: number) => `${chips(n)} points`,
+  seasonNext: (n: number) => `Next at ${chips(n)}`,
+  seasonDone: 'Track complete',
+  seasonStep: (n: number) => `Step ${n}`,
+  seasonNeeds: (n: number) => `${chips(n)} pts`,
+  seasonTag: 'Season',
+  itemEquipped: 'Equipped',
+  itemOwned: 'Owned',
+  itemEquip: 'Equip',
+  itemToShop: 'To the shop',
+  itemPending: 'Wait',
+  kindCardBack: 'Card back',
+  kindCardFace: 'Card faces',
+  kindAvatar: 'Portrait',
+  kindTable: 'Table felt',
+  kindCardBackNote: 'How others see your cards.',
+  kindCardFaceNote: 'The front of your cards.',
+  kindAvatarNote: 'Your face at the table.',
+  kindTableNote: 'The surface you play on.',
+  deckTitle: 'Deck',
+  deckStrap: 'Card backs and faces',
+  lookTitle: 'Look',
+  lookStrap: 'Portrait and table felt',
+  shopTitle: 'Shop',
+  shopStrap: 'Chips for cards, portraits, felt',
+  shopBuy: 'Buy',
+  shopConfirm: (name: string) => `Buy ${name}?`,
+  shopPrice: 'Price',
+  shopLeft: 'Chips left',
+  shopTooPoor: 'Too few chips',
+  shopSeasonOnly: 'Season reward',
+  cancel: 'Cancel',
+
+  // ---------- Rules ----------
+  rulesTitle: 'Rules',
+  rulesStrap: 'How Tycoon is played here',
+  rulesWeak: 'weak',
+  rulesStrong: 'strong',
+  rulesOrderLabel: 'Card strength from weak to strong: 3, 4, 5, 6, 7, 8, 9, 10, jack, queen, king, ace, 2, joker',
+  rulesFrom: (amount: string) => `from ${amount}`,
+  rulesUpTo: (amount: string) => `up to ${amount}`,
+  rulesPointsCount: (n: number) => plural(n, 'point', 'points'),
+  rules: {
+    goal: {
+      head: 'The goal',
+      text: ['Four players. All 56 cards are dealt.', 'Shed your cards first and you are the Tycoon.', 'The last one holding cards is the Beggar.'],
+      note: 'Suits do not count. One exception: the 3 of spades.',
+    },
+    play: {
+      head: 'Play and pass',
+      items: [
+        'Lead a single, pair, triple or quad of one rank.',
+        'Others play the same count in a higher rank. Or pass.',
+        'Passing does not lock you out of the trick.',
+        'When all others pass, the trick ends.',
+        'The last player to play leads the next trick.',
+        'The leader cannot pass.',
+        'Every turn has 30 seconds.',
+        'Round one: the 3 of diamonds leads.',
+        'Later rounds: the Beggar leads.',
+      ],
+    },
+    special: {
+      head: 'Special cards',
+      items: [
+        ['Joker', 'Highest single card. Wild in pairs, triples and quads.'],
+        ['3 of spades', 'Beats a single joker. Ends the trick. You lead.'],
+        ['8 stop', 'Eights end the trick at once. You lead.'],
+        ['Revolution', 'A quad flips the order for the round. 3 is high, 2 is low. Jokers stay on top. Another quad flips it back.'],
+      ],
+    },
+    wheel: {
+      head: 'The Wheel',
+      items: [
+        'Two Wheels are in the deck.',
+        'No player holds more than one.',
+        'Play it alone, on any pile, on your turn.',
+        'It ends the trick. You lead.',
+        'A Wheel is never traded.',
+      ],
+    },
+    titles: {
+      head: 'Titles and exchange',
+      intro: 'Each round ends with titles by finishing order.',
+      list: [
+        ['Tycoon', 3],
+        ['Rich', 2],
+        ['Poor', 1],
+        ['Beggar', 0],
+      ],
+      exchange: 'Before the next round cards change hands.',
+      items: [
+        'The Beggar gives the Tycoon two best cards.',
+        'The Poor gives the Rich one best card.',
+        'Tycoon and Rich hand back cards of their choice.',
+        'Wheels stay where they are.',
+      ],
+    },
+    bankrupt: {
+      head: 'Bankruptcy',
+      text: ['The Tycoon must defend the title.', 'If someone else goes out first, the Tycoon is bankrupt.', 'Cards gone, last place, 0 points.'],
+    },
+    modes: {
+      head: 'Modes',
+      items: [
+        ['Ranked', 'Three rounds against players. Stake and rating.'],
+        ['Solo', 'Three bots. One or three rounds. No stake.'],
+        ['Friends', 'Private room with a code. Bots fill empty seats.'],
+      ],
+    },
+    bots: {
+      head: 'Bot levels',
+      items: [
+        ['Easy', 'Plays loose. Uses the Wheel at once.'],
+        ['Serious', 'Holds strong cards and the Wheel back.'],
+        ['Merciless', 'Counts cards. Plans the whole hand.'],
+      ],
+    },
+    match: {
+      head: 'Match and chips',
+      items: [
+        'A match has one or three rounds.',
+        'Points add up. A tie goes to the last round.',
+        'Each player pays the stake into the pot.',
+        'Stakes are 100, 1,000 or 10,000 chips.',
+        'Payout by place: 55, 30, 15 and 0 percent.',
+        'Leave a match and a bot plays your seat.',
+        'Your stake stays in the pot.',
+        'Chips are play money. Broke accounts get a free refill.',
+        'A daily bonus adds chips.',
+      ],
+    },
+    rating: {
+      head: 'Rank and points',
+      items: [
+        'Only ranked matches change your rank points.',
+        'You start with 1,000 points.',
+        'Place 1 gets +30, place 2 gets +12.',
+        'Place 3 loses 12, place 4 loses 30.',
+        'Alone with bots, changes count half.',
+      ],
+      stars: ['Each rank has three stars', 'One star per 100 points. After the third comes the next rank.'],
+    },
+  },
+
   // Leave dialog
   leaveTitle: 'Leave the game?',
   leaveBody1: 'A bot plays your seat to the end.',
-  leaveBody2: 'Your stake stays in the pot and the result still counts.',
-  leaveBody3: 'You can come back from the home screen while the match runs.',
+  leaveBody2: 'Your stake stays. The result counts.',
+  leaveBody3: 'Rejoin from home while it runs.',
   leaveStay: 'Keep playing',
 } as const;

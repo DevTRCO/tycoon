@@ -1,6 +1,6 @@
 import { PickerScreen } from '../../components/Meta';
-import { SAMPLE_DECK } from '../../components/meta-sample';
+import { en } from '../../components/strings';
 
 export default function DeckPage() {
-  return <PickerScreen screen="deck" title="Deck" strap="Kartenrücken und Blatt" groups={SAMPLE_DECK} />;
+  return <PickerScreen screen="deck" title={en.deckTitle} strap={en.deckStrap} kinds={['cardBack', 'cardFace']} />;
 }

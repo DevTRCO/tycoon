@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { tierFor, type Tier } from '@tycoon/protocol';
 import { Art } from './Art';
 import { ART_AVAILABLE } from './art-manifest';
-import type { ArtSlot } from './art-slots';
+import { ART_SLOTS, type ArtSlot } from './art-slots';
+import { en, tierName } from './strings';
 
 const TIER_IDS = ['dishwasher', 'merchant', 'banker', 'magnate', 'tycoon'];
 const FRAMES = [
@@ -24,7 +25,7 @@ export function RankBadge({ rating, className }: { rating: number; className?: s
   const index = tierIndex(tier);
   const slot = `rank-${index + 1}` as ArtSlot;
   return (
-    <span className={`f-badge t${index + 1}${className ? ` ${className}` : ''}`} role="img" aria-label={`Rang ${tier.name}`}>
+    <span className={`f-badge t${index + 1}${className ? ` ${className}` : ''}`} role="img" aria-label={en.rankLabel(tierName(tier))}>
       {ART_AVAILABLE.includes(slot) ? (
         <Art slot={slot} size="mini" fill />
       ) : (
@@ -33,7 +34,7 @@ export function RankBadge({ rating, className }: { rating: number; className?: s
           <path className="fr" d={FRAMES[index]} />
           <path className="in" d={FRAMES[index]} transform="translate(32 32) scale(.78) translate(-32 -32)" />
           <text x="32" y={index === 3 ? 39 : index === 4 ? 46 : 42} textAnchor="middle">
-            {tier.name[0]}
+            {tierName(tier)[0]}
           </text>
         </svg>
       )}
@@ -45,7 +46,7 @@ export function RankBadge({ rating, className }: { rating: number; className?: s
 export function Stars({ rating, className }: { rating: number; className?: string }) {
   const tier = tierFor(rating);
   return (
-    <span className={`f-stars${className ? ` ${className}` : ''}`} role="img" aria-label={`${tier.stars} von ${tier.maxStars} Sternen`}>
+    <span className={`f-stars${className ? ` ${className}` : ''}`} role="img" aria-label={en.starsLabel(tier.stars, tier.maxStars)}>
       {Array.from({ length: tier.maxStars }, (_, i) => (
         <i key={i} className={i < tier.stars ? 'on' : ''} />
       ))}
@@ -54,6 +55,10 @@ export function Stars({ rating, className }: { rating: number; className?: strin
 }
 
 const BOT_SLOTS: Record<string, ArtSlot> = { Mika: 'bot-mika', Juno: 'bot-juno', Raban: 'bot-raban' };
+
+/** The art slot of the portrait a player has equipped; undefined for bots and looks the app has no slot for. */
+export const avatarSlot = (look: { avatar: string } | null | undefined): ArtSlot | undefined =>
+  look && look.avatar in ART_SLOTS ? (look.avatar as ArtSlot) : undefined;
 
 /** Player portrait slot; the placeholder carries the initial of the name. */
 export function Avatar({ name, bot, slot, className }: { name: string; bot?: boolean; slot?: ArtSlot; className?: string }) {
@@ -65,7 +70,7 @@ export function Avatar({ name, bot, slot, className }: { name: string; bot?: boo
   );
 }
 
-export type IconName = 'back' | 'home' | 'help' | 'board' | 'goals' | 'deck' | 'look' | 'shop' | 'rules' | 'sound' | 'mute' | 'chip' | 'lock' | 'check';
+export type IconName = 'back' | 'home' | 'help' | 'board' | 'goals' | 'deck' | 'look' | 'shop' | 'rules' | 'sound' | 'mute' | 'chip' | 'lock' | 'check' | 'gift';
 
 const ICONS: Record<IconName, ReactNode> = {
   back: <path d="M14 5 6 12l8 7M7 12h12" />,
@@ -82,6 +87,7 @@ const ICONS: Record<IconName, ReactNode> = {
   chip: <path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18ZM12 8.500l2.600 3.500-2.600 3.500-2.600-3.500ZM12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21" />,
   lock: <path d="M6.500 11h11v9h-11ZM9 11V8a3 3 0 0 1 6 0v3" />,
   check: <path d="M5 12.500l4.500 4.500L19 7.500" />,
+  gift: <path d="M4.5 11h15v9h-15ZM3.5 7.5h17V11h-17ZM12 7.5V20M12 7.5C10 3.500 6.500 4.500 7.500 6.500 8 7.500 10 7.500 12 7.500ZM12 7.500c2-4 5.500-3 4.500-1-.5 1-2.500 1-4.500 1Z" />,
 };
 
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {

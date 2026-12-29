@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { NAME_MAX_LENGTH, tierFor } from '@tycoon/protocol';
-import { chips } from '../lib/config';
 import { ratingOf, type AccountState } from './account';
 import { Art } from './Art';
 import type { ArtSlot } from './art-slots';
-import { Avatar, Icon, RankBadge, Stars, type IconName } from './parts';
+import { Avatar, avatarSlot, Icon, RankBadge, Stars, type IconName } from './parts';
+import { cutMode, setCutMode, type CutMode } from './cut-settings';
 import { initSound, isMuted, playSfx, setMuted } from './sound';
+import { chips, en, tierName } from './strings';
 
 const OUT_MS = 150;
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,6 +52,8 @@ interface FrameProps {
   title: string;
   /** Small label under the title plate. */
   strap?: string;
+  /** Further facts next to the strap, each its own tag. */
+  tags?: string[];
   /** Marks a screen whose content is still sample data. */
   soon?: boolean;
   /** Full-bleed background art slot. */
@@ -74,7 +77,7 @@ interface FrameProps {
  * planes in the middle, plates and banners in front.
  */
 export function Frame(props: FrameProps) {
-  const { screen, title, strap, soon, scene, variant = 'play', back, home, help = true, nav, out, hud, main, side, foot, bar = true } = props;
+  const { screen, title, strap, tags, soon, scene, variant = 'play', back, home, help = true, nav, out, hud, main, side, foot, bar = true } = props;
   const root = useRef<HTMLElement>(null);
 
   // Parallax: the layers drift a little against each other with the pointer.
@@ -97,6 +100,10 @@ export function Frame(props: FrameProps) {
     };
   }, []);
 
+  useEffect(() => {
+    document.title = en.pageTitle(title);
+  }, [title]);
+
   const follow = (href: string) => (event: MouseEvent) => {
     if (!nav || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
@@ -115,19 +122,19 @@ export function Frame(props: FrameProps) {
         <i className="f-plane red" />
       </div>
 
-      <nav className="f-utils" aria-label="Navigation">
+      <nav className="f-utils" aria-label={en.navLabel}>
         {back && (
-          <Link href={back} className="f-util" onClick={follow(back)} aria-label="Zurück" title="Zurück">
+          <Link href={back} className="f-util" onClick={follow(back)} aria-label={en.navBack} title={en.navBack}>
             <Icon name="back" />
           </Link>
         )}
         {home && (
-          <Link href="/" className="f-util" onClick={follow('/')} aria-label="Startseite" title="Startseite">
+          <Link href="/" className="f-util" onClick={follow('/')} aria-label={en.navHome} title={en.navHome}>
             <Icon name="home" />
           </Link>
         )}
         {help && (
-          <Link href="/regeln" className="f-util help" onClick={follow('/regeln')} aria-label="Regeln" title="Regeln">
+          <Link href="/regeln" className="f-util help" onClick={follow('/regeln')} aria-label={en.navRules} title={en.navRules}>
             <Icon name="help" />
           </Link>
         )}
@@ -137,10 +144,13 @@ export function Frame(props: FrameProps) {
 
       <header className="f-head" key={`h-${screen}`}>
         <h1 className={`f-title${title.length > 9 ? ' long' : ''}`}>{title}</h1>
-        {(strap || soon) && (
+        {(strap || soon || tags) && (
           <p className="f-strap">
-            {soon && <b>Demnächst</b>}
-            {strap}
+            {soon && <b>{en.soon}</b>}
+            {strap && <span>{strap}</span>}
+            {tags?.map((tag) => (
+              <i key={tag}>{tag}</i>
+            ))}
           </p>
         )}
       </header>
@@ -162,18 +172,18 @@ export function Frame(props: FrameProps) {
 }
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
-  { href: '/rangliste', label: 'Rangliste', icon: 'board' },
-  { href: '/ziele', label: 'Ziele', icon: 'goals' },
-  { href: '/deck', label: 'Deck', icon: 'deck' },
-  { href: '/look', label: 'Look', icon: 'look' },
-  { href: '/tausch', label: 'Tausch', icon: 'shop' },
-  { href: '/regeln', label: 'Regeln', icon: 'rules' },
+  { href: '/rangliste', label: en.navBoard, icon: 'board' },
+  { href: '/ziele', label: en.navGoals, icon: 'goals' },
+  { href: '/deck', label: en.navDeck, icon: 'deck' },
+  { href: '/look', label: en.navLook, icon: 'look' },
+  { href: '/tausch', label: en.navShop, icon: 'shop' },
+  { href: '/regeln', label: en.navRules, icon: 'rules' },
 ];
 
 function NavBar({ nav }: { nav?: Go }) {
   const path = usePathname();
   return (
-    <nav className="f-nav" aria-label="Menü">
+    <nav className="f-nav" aria-label={en.navMenu}>
       <ul>
         {NAV.map((item) => (
           <li key={item.href}>
@@ -198,7 +208,7 @@ function NavBar({ nav }: { nav?: Go }) {
 
 function bonusWait(nextAt: number): string {
   const minutes = Math.max(1, Math.ceil((nextAt - Date.now()) / 60_000));
-  return minutes >= 60 ? `Bonus in ${Math.ceil(minutes / 60)} Std.` : `Bonus in ${minutes} Min.`;
+  return minutes >= 60 ? en.hudBonusHours(Math.ceil(minutes / 60)) : en.hudBonusMinutes(minutes);
 }
 
 export function SoundToggle() {
@@ -219,8 +229,8 @@ export function SoundToggle() {
       className={`f-util sound${muted ? ' off' : ''}`}
       onClick={toggle}
       aria-pressed={!muted}
-      aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-      title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+      aria-label={muted ? en.soundOn : en.soundOff}
+      title={muted ? en.soundOn : en.soundOff}
     >
       <Icon name={muted ? 'mute' : 'sound'} />
     </button>
@@ -237,13 +247,13 @@ export function Hud({ acc, bonus = true }: { acc: AccountState; bonus?: boolean 
   return (
     <>
       {account ? (
-        <button type="button" className="f-me" onClick={() => setProfile(true)} aria-label={`Profil von ${account.name} öffnen`} title="Profil und Name">
-          <Avatar name={account.name} />
+        <button type="button" className="f-me" onClick={() => setProfile(true)} aria-label={en.hudProfileOpen(account.name)} title={en.hudProfileTitle}>
+          <Avatar name={account.name} slot={avatarSlot(account.look)} />
           <span className="f-me-text">
             <b>{account.name}</b>
             <span className="f-me-rank">
               <RankBadge rating={rating} />
-              <span className="f-me-tier">{tierFor(rating).name}</span>
+              <span className="f-me-tier">{tierName(tierFor(rating))}</span>
               <Stars rating={rating} />
             </span>
           </span>
@@ -252,14 +262,23 @@ export function Hud({ acc, bonus = true }: { acc: AccountState; bonus?: boolean 
         <span className={`f-me ghost${account === undefined ? ' loading' : ''}`} aria-hidden />
       )}
       {account !== null && (
-        <span className="f-pill" role="img" aria-label={account ? `${chips(account.chips)} Chips` : 'Chips werden geladen'}>
+        <span className="f-pill" role="img" aria-label={account ? en.hudChips(chips(account.chips)) : en.hudChipsLoading}>
           <Icon name="chip" size={20} />
-          <b>{account ? chips(account.chips) : '–'}</b>
+          <b>{account ? chips(account.chips) : ''}</b>
         </span>
       )}
       {bonus && account && (
-        <button type="button" className="f-bonus" onClick={acc.claimBonus} disabled={!bonusReady}>
-          {bonusReady ? 'Tagesbonus holen' : bonusWait(account.nextBonusAt!)}
+        <button
+          type="button"
+          className={`f-bonus${bonusReady ? ' ready' : ''}`}
+          onClick={acc.claimBonus}
+          disabled={!bonusReady}
+          aria-label={bonusReady ? en.hudBonus : bonusWait(account.nextBonusAt!)}
+          title={bonusReady ? en.hudBonus : bonusWait(account.nextBonusAt!)}
+        >
+          <Icon name="gift" size={22} />
+          <span className="f-bonus-text">{bonusReady ? en.hudBonus : bonusWait(account.nextBonusAt!)}</span>
+          {bonusReady && <i className="f-dot" aria-hidden />}
         </button>
       )}
       <SoundToggle />
@@ -268,10 +287,18 @@ export function Hud({ acc, bonus = true }: { acc: AccountState; bonus?: boolean 
   );
 }
 
+const CUT_CHOICES: { value: CutMode; label: string }[] = [
+  { value: 'full', label: en.profileCutsFull },
+  { value: 'short', label: en.profileCutsShort },
+  { value: 'off', label: en.profileCutsOff },
+];
+
 function ProfileDialog({ acc, onClose }: { acc: AccountState; onClose: () => void }) {
   const account = acc.account!;
   const [name, setName] = useState(account.name);
   const [failed, setFailed] = useState(false);
+  const [cuts, setCuts] = useState<CutMode>('full');
+  useEffect(() => setCuts(cutMode()), []);
   const rating = ratingOf(account);
   const tier = tierFor(rating);
 
@@ -292,42 +319,60 @@ function ProfileDialog({ acc, onClose }: { acc: AccountState; onClose: () => voi
   return (
     <div className="f-veil" role="dialog" aria-modal="true" aria-labelledby="profile-title" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <form className="f-sheet" onSubmit={submit}>
-        <h2 id="profile-title">Profil</h2>
+        <h2 id="profile-title">{en.profileTitle}</h2>
         <div className="f-profile">
-          <Avatar name={name || account.name} />
+          <Avatar name={name || account.name} slot={avatarSlot(account.look)} />
           <div>
             <span className="f-rankline">
               <RankBadge rating={rating} />
-              <b>{tier.name}</b>
+              <b>{tierName(tier)}</b>
               <Stars rating={rating} />
             </span>
             <dl className="f-stats">
               <div>
-                <dt>Punkte</dt>
+                <dt>{en.profilePoints}</dt>
                 <dd>{chips(rating)}</dd>
               </div>
               <div>
-                <dt>Spiele</dt>
+                <dt>{en.profileGames}</dt>
                 <dd>{account.matchesPlayed}</dd>
               </div>
               <div>
-                <dt>Siege</dt>
+                <dt>{en.profileWins}</dt>
                 <dd>{account.matchesWon}</dd>
               </div>
             </dl>
           </div>
         </div>
         <label className="f-label" htmlFor="profile-name">
-          Dein Name am Tisch
+          {en.profileName}
         </label>
         <input id="profile-name" className="f-input" value={name} maxLength={NAME_MAX_LENGTH} autoFocus autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
-        {failed && <p className="f-warn">Das hat nicht geklappt. Bitte noch einmal versuchen.</p>}
+        {failed && <p className="f-warn">{en.saveFailed}</p>}
+        <span className="f-label" id="profile-cuts">
+          {en.profileCuts}
+        </span>
+        <div className="f-seg" role="group" aria-labelledby="profile-cuts">
+          {CUT_CHOICES.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              aria-pressed={cuts === choice.value}
+              onClick={() => {
+                setCutMode(choice.value);
+                setCuts(choice.value);
+              }}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
         <div className="f-sheet-actions">
           <button type="button" className="btn ghost" onClick={onClose}>
-            Schließen
+            {en.close}
           </button>
           <button type="submit" className="btn primary" disabled={acc.busy || !name.trim()}>
-            Speichern
+            {en.save}
           </button>
         </div>
       </form>
@@ -339,6 +384,8 @@ function ProfileDialog({ acc, onClose }: { acc: AccountState; onClose: () => voi
 export function Banner(props: {
   name: string;
   sub?: string;
+  /** Short facts shown as separate tags under the name. */
+  facts?: string[];
   tag?: string;
   art?: ArtSlot;
   /** Leading figure instead of art, e.g. a stake amount. */
@@ -348,7 +395,7 @@ export function Banner(props: {
   disabled?: boolean;
   onClick?: () => void;
 }) {
-  const { name, sub, tag, art, figure, checked, disabled, onClick } = props;
+  const { name, sub, facts, tag, art, figure, checked, disabled, onClick } = props;
   return (
     <button
       type="button"
@@ -361,6 +408,13 @@ export function Banner(props: {
       <span className="f-b-text">
         <span className="f-b-name">{name}</span>
         {sub && <span className="f-b-sub">{sub}</span>}
+        {facts && (
+          <span className="f-b-facts">
+            {facts.map((fact) => (
+              <i key={fact}>{fact}</i>
+            ))}
+          </span>
+        )}
       </span>
       {tag && <span className="f-b-tag">{tag}</span>}
     </button>

@@ -5,7 +5,7 @@ import { START_RATING, tierFor } from '@tycoon/protocol';
 import { useAccount } from '../../components/account';
 import { Frame, Hud, useGo } from '../../components/Frame';
 import { Avatar, RankBadge, Stars } from '../../components/parts';
-import { chips } from '../../lib/config';
+import { chips, en, tierName } from '../../components/strings';
 
 interface Row {
   name: string;
@@ -34,32 +34,32 @@ export default function Leaderboard() {
     <Frame
       screen="board"
       variant="doc"
-      title="Rangliste"
-      strap="Die besten 20 nach Rangpunkten"
+      title={en.boardTitle}
+      strap={en.boardStrap}
       back="/"
       nav={go}
       out={out}
       hud={<Hud acc={acc} bonus={false} />}
       main={
         <div className="f-board-wrap">
-          {failed && <p className="f-warn">Die Rangliste konnte nicht geladen werden.</p>}
-          {rows && rows.length === 0 && <p className="f-note">Noch hat niemand gespielt.</p>}
+          {failed && <p className="f-warn">{en.boardFailed}</p>}
+          {rows && rows.length === 0 && <p className="f-note">{en.boardEmpty}</p>}
           {!rows && !failed && <div className="f-board skeleton" aria-hidden />}
           {rows && rows.length > 0 && (
             <table className="f-board">
               <thead>
                 <tr>
-                  <th className="c-place">Platz</th>
-                  <th className="c-name">Name</th>
-                  <th className="c-rank">Rang</th>
-                  <th className="c-num">Punkte</th>
+                  <th className="c-place">{en.boardPlace}</th>
+                  <th className="c-name">{en.boardName}</th>
+                  <th className="c-rank">{en.boardRank}</th>
+                  <th className="c-num">{en.boardPoints}</th>
                   <th className="c-num">
-                    <span className="wide">Siege / Spiele</span>
-                    <abbr className="narrow" title="Siege / Spiele">
-                      S / Sp
+                    <span className="wide">{en.boardWinsGames}</span>
+                    <abbr className="narrow" title={en.boardWinsGames}>
+                      {en.boardWinsGamesShort}
                     </abbr>
                   </th>
-                  <th className="c-num">Chips</th>
+                  <th className="c-num">{en.boardChips}</th>
                 </tr>
               </thead>
               <tbody>
@@ -72,13 +72,13 @@ export default function Leaderboard() {
                         <span className="f-board-name">
                           <Avatar name={row.name} />
                           <span>{row.name}</span>
-                          {row.you && <span className="f-chip hot">Du</span>}
+                          {row.you && <span className="f-chip hot">{en.boardYou}</span>}
                         </span>
                       </td>
                       <td className="c-rank">
                         <span className="f-board-rank">
                           <RankBadge rating={rating} />
-                          <span className="tier">{tierFor(rating).name}</span>
+                          <span className="tier">{tierName(tierFor(rating))}</span>
                           <Stars rating={rating} />
                         </span>
                       </td>

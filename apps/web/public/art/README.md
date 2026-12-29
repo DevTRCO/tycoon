@@ -14,28 +14,28 @@ flat spot fills, halftone dots, hard offset shadows (see `design/karten-v3.png`)
 
 Shown with `object-fit: cover` behind slanted colour planes: a red panel covers roughly the right third, a
 dark corner the bottom left, the title plate the top left. Keep the subject in the left and centre and let the
-edges run out quietly; the scene drifts a few pixels with the pointer, so leave about 3 % bleed on every side.
+edges run out quietly; the scene drifts a few pixels with the pointer, so leave about 3% bleed on every side.
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `hero-start` | Card table in a back room, seen from above at an angle; loose heap of cards, four hands | 16:9 | 1920×1080 | no |
-| `hero-ranked` | Tournament hall, one table in a spotlight | 16:9 | 1920×1080 | no |
-| `hero-solo` | A single table at night, a lantern, one chair | 16:9 | 1920×1080 | no |
-| `hero-friends` | Kitchen table, four chairs, cards and cups | 16:9 | 1920×1080 | no |
+| `hero-start` | Card table in a back room, seen from above at an angle; loose heap of cards, four hands | 16:9 | 1920x1080 | no |
+| `hero-ranked` | Tournament hall, one table in a spotlight | 16:9 | 1920x1080 | no |
+| `hero-solo` | A single table at night, a lantern, one chair | 16:9 | 1920x1080 | no |
+| `hero-friends` | Kitchen table, four chairs, cards and cups | 16:9 | 1920x1080 | no |
 
 ## Banner illustrations
 
 Sit in the left third of a slanted banner and are cropped to a tall-ish window (about 3:2 to 1:1 depending on
-the viewport). Keep the motif in the centre 60 %.
+the viewport). Keep the motif in the centre 60%.
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `banner-ranked` | Crown in a laurel wreath | 4:3 | 640×480 | no |
-| `banner-solo` | Lantern over an empty chair | 4:3 | 640×480 | no |
-| `banner-friends` | Two crossed keys | 4:3 | 640×480 | no |
-| `level-easy` | Bot round, relaxed ("Locker") | 4:3 | 640×480 | no |
-| `level-normal` | Bot round, focused ("Ernst") | 4:3 | 640×480 | no |
-| `level-hard` | Bot round, merciless ("Gnadenlos") | 4:3 | 640×480 | no |
+| `banner-ranked` | Crown in a laurel wreath | 4:3 | 640x480 | no |
+| `banner-solo` | Lantern over an empty chair | 4:3 | 640x480 | no |
+| `banner-friends` | Two crossed keys | 4:3 | 640x480 | no |
+| `level-easy` | Bot round, relaxed | 4:3 | 640x480 | no |
+| `level-normal` | Bot round, focused | 4:3 | 640x480 | no |
+| `level-hard` | Bot round, merciless | 4:3 | 640x480 | no |
 
 ## Rank emblems
 
@@ -44,11 +44,11 @@ art exists the app draws the tier initial in a frame that gains corners per rank
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `rank-1` | Emblem Tellerwäscher | 1:1 | 512×512 | yes |
-| `rank-2` | Emblem Händler | 1:1 | 512×512 | yes |
-| `rank-3` | Emblem Bankier | 1:1 | 512×512 | yes |
-| `rank-4` | Emblem Magnat | 1:1 | 512×512 | yes |
-| `rank-5` | Emblem Tycoon | 1:1 | 512×512 | yes |
+| `rank-1` | Emblem Dishwasher | 1:1 | 512x512 | yes |
+| `rank-2` | Emblem Merchant | 1:1 | 512x512 | yes |
+| `rank-3` | Emblem Banker | 1:1 | 512x512 | yes |
+| `rank-4` | Emblem Magnate | 1:1 | 512x512 | yes |
+| `rank-5` | Emblem Tycoon | 1:1 | 512x512 | yes |
 
 ## Portraits
 
@@ -59,31 +59,57 @@ start screen, in matchmaking, on room seats and in the leaderboard; bots get the
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `avatar-default` | Default player portrait | 1:1 | 512×512 | no |
-| `bot-mika` | Portrait of the bot Mika | 1:1 | 512×512 | no |
-| `bot-juno` | Portrait of the bot Juno | 1:1 | 512×512 | no |
-| `bot-raban` | Portrait of the bot Raban | 1:1 | 512×512 | no |
-| `avatar-1` … `avatar-6` | Selectable portraits (Look, Tausch) | 1:1 | 512×512 | no |
+| `avatar-default` | Default player portrait | 1:1 | 512x512 | no |
+| `bot-mika` | Portrait of the bot Mika | 1:1 | 512x512 | no |
+| `bot-juno` | Portrait of the bot Juno | 1:1 | 512x512 | no |
+| `bot-raban` | Portrait of the bot Raban | 1:1 | 512x512 | no |
+| `avatar-1` to `avatar-6` | Selectable portraits (Look, Shop) | 1:1 | 512x512 | no |
 
 ## Card motifs
 
-Drawn inside the card face in a 140×170 window. `card-wheel` sits on the inverted (ink) face of the special
+Drawn inside the card face in a 140x170 window. `card-wheel` sits on the inverted (ink) face of the special
 card "The Wheel", so draw it light on transparent. Until the art exists the card shows a line drawing.
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `card-wheel` | Motif of the Wheel card: a wheel of fortune, eight spokes | 14:17 | 420×510 | yes |
+| `card-wheel` | Motif of the Wheel card: a wheel of fortune, eight spokes | 14:17 | 420x510 | yes |
 
-## Deck and table cosmetics (Deck, Look, Tausch)
+## Deck and table cosmetics (Deck, Look, Shop)
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `deck-back-1` | Card back "Auge" (the current back) | 168:268 | 504×804 | no |
-| `deck-back-2` | Card back "Raute" | 168:268 | 504×804 | no |
-| `deck-back-3` | Card back "Lorbeer" | 168:268 | 504×804 | no |
-| `deck-back-4` | Card back "Mitternacht" | 168:268 | 504×804 | no |
-| `deck-face-1` | Preview of the face set "Tarot Schwarz-Rot": a fan of five cards | 3:2 | 1200×800 | no |
-| `deck-face-2` | Preview of the face set "Holzschnitt": a fan of five cards | 3:2 | 1200×800 | no |
-| `table-1` | Table felt "Tinte" | 16:9 | 1600×900 | no |
-| `table-2` | Table felt "Rotes Tuch" | 16:9 | 1600×900 | no |
-| `table-3` | Table felt "Papier" | 16:9 | 1600×900 | no |
+| `deck-back-1` | Card back "Eye" (the current back) | 168:268 | 504x804 | no |
+| `deck-back-2` | Card back "Lozenge" | 168:268 | 504x804 | no |
+| `deck-back-3` | Card back "Laurel" | 168:268 | 504x804 | no |
+| `deck-back-4` | Card back "Midnight" | 168:268 | 504x804 | no |
+| `deck-face-1` | Preview of the face set "Tarot Black and Red": a fan of five cards | 3:2 | 1200x800 | no |
+| `deck-face-2` | Preview of the face set "Woodcut": a fan of five cards | 3:2 | 1200x800 | no |
+| `table-1` | Table felt "Ink" | 16:9 | 1600x900 | no |
+| `table-2` | Table felt "Red Cloth" | 16:9 | 1600x900 | no |
+| `table-3` | Table felt "Paper" | 16:9 | 1600x900 | no |
+
+## Cutscenes
+
+Short staged moments over the table (`apps/web/components/Cutscene.tsx`). The art sits in a slanted window
+(a parallelogram, about 9% cut off each side) with a hard offset shadow. A title plate covers its lower left,
+so keep the subject in the upper centre. Slots marked "yes" are drawn on transparent and sit on a flat ink,
+red or paper plane. `cut-last-card` is a wide strip behind a warning band, shown at about half opacity.
+Player portraits and rank emblems inside the scenes come from the portrait and emblem slots above.
+
+| Slot | Scene | Content | Ratio | Pixels | Transparency |
+| --- | --- | --- | --- | --- | --- |
+| `cut-match-start` | Match start, 1.6 s | Four chairs pulled up to the table | 16:9 | 1920x1080 | no |
+| `cut-round-start` | Round 2 and 3 start, 0.9 s | Fresh deck fanned on the felt | 16:9 | 1920x1080 | no |
+| `cut-revolution` | Revolution, 0.9 s | The table flips, cards in the air | 16:9 | 1920x1080 | yes |
+| `cut-counter` | Counter revolution, 0.9 s | The table lands back on its feet | 16:9 | 1920x1080 | yes |
+| `cut-eight-stop` | 8 Stop, 0.5 s | An open hand stops a card | 16:9 | 1920x1080 | yes |
+| `cut-wheel` | The Wheel, 0.5 s | Wheel of fortune, spinning | 16:9 | 1920x1080 | yes |
+| `cut-last-card` | Last card band, 0.6 s | One card held close | 4:1 | 1920x480 | yes |
+| `cut-finish` | A player goes out, 0.8 s | Empty hands, stamp and ink pad | 16:9 | 1920x1080 | yes |
+| `cut-bankrupt` | Bankrupt, 0.8 s | Toppled crown, scattered chips | 16:9 | 1920x1080 | yes |
+| `cut-round-end` | Round end, 1.2 s | Ladder with four rungs | 16:9 | 1920x1080 | no |
+| `cut-rank-up` | Rank or star gained, 1.4 s | Rays behind the emblem, centre left free | 16:9 | 1920x1080 | yes |
+| `cut-rank-down` | Rank or star lost, 1.4 s | Cracked plate behind the emblem, centre left free | 16:9 | 1920x1080 | yes |
+| `cut-victory` | Match won, 1.6 s | Crown raised over the table | 16:9 | 1920x1080 | no |
+| `cut-defeat` | Match lost in last place, 1.6 s | Empty chair, lights out | 16:9 | 1920x1080 | no |
+| `cut-match-over` | Match over, place 2 or 3, 0.9 s | Cards gathered into a deck | 16:9 | 1920x1080 | no |
