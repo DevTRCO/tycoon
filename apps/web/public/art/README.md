@@ -61,11 +61,11 @@ start screen, in matchmaking, on room seats and in the leaderboard; bots get the
 
 | Slot | Content | Ratio | Pixels | Transparency |
 | --- | --- | --- | --- | --- |
-| `avatar-default` | Default player portrait | 1:1 | 512x512 | no |
+| `avatar-default` | Character Tavin, also the fallback portrait | 1:1 | 512x512 | no |
 | `bot-mika` | Portrait of the bot Mika | 1:1 | 512x512 | no |
 | `bot-juno` | Portrait of the bot Juno | 1:1 | 512x512 | no |
 | `bot-raban` | Portrait of the bot Raban | 1:1 | 512x512 | no |
-| `avatar-1` to `avatar-6` | Selectable portraits (Look, Shop) | 1:1 | 512x512 | no |
+| `avatar-1` to `avatar-6` | Characters to pick from, free for everybody (start screen, character select, Collection) | 1:1 | 512x512 | no |
 
 ## Card motifs
 
