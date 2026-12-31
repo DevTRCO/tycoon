@@ -49,8 +49,11 @@ import {
   type TicketPayload,
   type Visibility,
 } from '@tycoon/protocol';
+import { routeHoldem, type HoldemEnv } from './holdem';
 
-interface Env {
+export { HoldemLobby, HoldemTable } from './holdem';
+
+interface Env extends HoldemEnv {
   TABLE: DurableObjectNamespace<Table>;
   LOBBY: DurableObjectNamespace<Lobby>;
   /** Shared with the web app; signs tickets and match reports. */
@@ -129,6 +132,9 @@ export default {
       const tableId = await env.LOBBY.get(env.LOBBY.idFromName('lobby')).quick();
       return Response.json({ tableId }, { headers: CORS });
     }
+
+    const holdem = await routeHoldem(request, env);
+    if (holdem) return holdem;
 
     const match = url.pathname.match(/^\/table\/([^/]+)$/);
     if (!match || !TABLE_ID_PATTERN.test(match[1]!)) return new Response('Not found', { status: 404 });
