@@ -106,7 +106,7 @@ describe('upgrading a database from before goals, season and cosmetics', () => {
       const now = Date.UTC(2026, 0, 1, 12);
       const before = (await getMeta(db, 'u1', now))!;
       expect(before.chips).toBe(20120);
-      expect(before.inventory.owned).toEqual(['deck-back-1', 'deck-face-1', 'avatar-1', 'table-1']);
+      expect(before.inventory.owned).toEqual(['deck-back-1', 'deck-face-1', 'avatar-1', 'avatar-2', 'avatar-3', 'avatar-4', 'avatar-5', 'avatar-6', 'avatar-default', 'table-1']);
       expect(before.season.points).toBe(0);
       expect([...before.goals.daily, ...before.goals.weekly].every((g) => g.progress === 0)).toBe(true);
 

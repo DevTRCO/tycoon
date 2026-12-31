@@ -24,7 +24,7 @@ import {
   startMatch,
 } from '../src/index';
 import type { Db } from '../src/index';
-import { goalProgress, ledger, matches, seasonProgress, users } from '../src/schema';
+import { goalProgress, ledger, matches, seasonProgress, userEquipped, userItems, users } from '../src/schema';
 import {
   SEASON_DUPLICATE_CHIPS,
   SEASON_STEPS,
@@ -890,22 +890,22 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         expect(await claimSeasonStep(db, 'a', 0, T0)).toEqual({ ok: false, error: 'notFound' });
         expect(await claimSeasonStep(db, 'a', 11, T0)).toEqual({ ok: false, error: 'notFound' });
 
-        await setPoints('a', '2026-01', SEASON_STEPS[3]!.threshold);
+        await setPoints('a', '2026-01', SEASON_STEPS[5]!.threshold);
         const reached = await meta('a', T0);
-        expect(reached.season.steps.map((s) => s.reachable)).toEqual([true, true, true, true, false, false, false, false, false, false]);
+        expect(reached.season.steps.map((s) => s.reachable)).toEqual([true, true, true, true, true, true, false, false, false, false]);
 
         expect(await claimSeasonStep(db, 'a', 1, T0)).toEqual({ ok: true, reward: { kind: 'chips', amount: 500 }, chips: 500 });
         expect(await claimSeasonStep(db, 'a', 1, T0)).toEqual({ ok: false, error: 'claimed' });
         expect(await chipsOf('a')).toBe(START_CHIPS + 500);
         expect((await ledgerRows('a')).filter((r) => r.reason === 'season')).toMatchObject([{ delta: 500 }]);
 
-        // Step 4 is an item: it lands in the inventory, no chips move.
-        expect(await claimSeasonStep(db, 'a', 4, T0)).toEqual({ ok: true, reward: { kind: 'item', id: 'avatar-4' }, chips: 0 });
-        expect((await getInventory(db, 'a')).owned).toContain('avatar-4');
+        // Step 6 is an item: it lands in the inventory, no chips move.
+        expect(await claimSeasonStep(db, 'a', 6, T0)).toEqual({ ok: true, reward: { kind: 'item', id: 'table-2' }, chips: 0 });
+        expect((await getInventory(db, 'a')).owned).toContain('table-2');
         expect(await chipsOf('a')).toBe(START_CHIPS + 500);
-        expect(await claimSeasonStep(db, 'a', 5, T0)).toEqual({ ok: false, error: 'notReached' });
+        expect(await claimSeasonStep(db, 'a', 7, T0)).toEqual({ ok: false, error: 'notReached' });
         const steps = (await meta('a', T0)).season.steps;
-        expect(steps.map((s) => s.claimed)).toEqual([true, false, false, true, false, false, false, false, false, false]);
+        expect(steps.map((s) => s.claimed)).toEqual([true, false, false, false, false, true, false, false, false, false]);
 
         const many = await Promise.all(Array.from({ length: 5 }, () => claimSeasonStep(db, 'a', 2, T0)));
         expect(many.filter((r) => r.ok)).toHaveLength(1);
@@ -913,25 +913,35 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         await expectInvariant();
       });
 
+      it('pays chips at step 4, where a portrait used to be', async () => {
+        await signup('a');
+        await setPoints('a', '2026-01', SEASON_STEPS[3]!.threshold);
+        expect(await claimSeasonStep(db, 'a', 4, T0)).toEqual({ ok: true, reward: { kind: 'chips', amount: 2000 }, chips: 2000 });
+        expect(await claimSeasonStep(db, 'a', 4, T0)).toEqual({ ok: false, error: 'claimed' });
+        expect(await chipsOf('a')).toBe(START_CHIPS + 2000);
+        expect((await db.orm.select().from(userItems).where(eq(userItems.userId, 'a')))).toEqual([]);
+        await expectInvariant();
+      });
+
       it('starts a new season every month and keeps the old one', async () => {
         await signup('a');
-        await setPoints('a', '2026-01', 400);
-        expect((await claimSeasonStep(db, 'a', 4, T0)).ok).toBe(true);
+        await setPoints('a', '2026-01', 700);
+        expect((await claimSeasonStep(db, 'a', 6, T0)).ok).toBe(true);
         const february = Date.UTC(2026, 1, 1, 0, 0, 1);
         const next = await meta('a', february);
         expect(next.season).toMatchObject({ id: '2026-02', points: 0, endsAt: Date.UTC(2026, 2, 1) });
         expect(next.season.steps.every((s) => !s.claimed && !s.reachable)).toBe(true);
         expect(await claimSeasonStep(db, 'a', 1, february)).toEqual({ ok: false, error: 'notReached' });
         // The item earned last season stays; earning it again pays chips instead.
-        expect(next.inventory.owned).toContain('avatar-4');
-        await setPoints('a', '2026-02', 400);
-        expect(await claimSeasonStep(db, 'a', 4, february)).toEqual({
+        expect(next.inventory.owned).toContain('table-2');
+        await setPoints('a', '2026-02', 700);
+        expect(await claimSeasonStep(db, 'a', 6, february)).toEqual({
           ok: true,
-          reward: { kind: 'item', id: 'avatar-4' },
+          reward: { kind: 'item', id: 'table-2' },
           chips: SEASON_DUPLICATE_CHIPS,
         });
         expect(await chipsOf('a')).toBe(START_CHIPS + SEASON_DUPLICATE_CHIPS);
-        expect((await meta('a', T0)).season).toMatchObject({ id: '2026-01', points: 400 });
+        expect((await meta('a', T0)).season).toMatchObject({ id: '2026-01', points: 700 });
         await expectInvariant();
       });
     });
@@ -940,12 +950,18 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
       it('everybody owns and wears the defaults', async () => {
         await signup('a');
         const defaults = { cardBack: 'deck-back-1', cardFace: 'deck-face-1', avatar: 'avatar-1', table: 'table-1' };
-        expect(await getInventory(db, 'a')).toEqual({ owned: ['deck-back-1', 'deck-face-1', 'avatar-1', 'table-1'], equipped: defaults });
-        expect(await getInventory(db, 'nobody')).toEqual({ owned: ['deck-back-1', 'deck-face-1', 'avatar-1', 'table-1'], equipped: defaults });
+        const free = ['deck-back-1', 'deck-face-1', 'avatar-1', 'avatar-2', 'avatar-3', 'avatar-4', 'avatar-5', 'avatar-6', 'avatar-default', 'table-1'];
+        expect(await getInventory(db, 'a')).toEqual({ owned: free, equipped: defaults });
+        expect(await getInventory(db, 'nobody')).toEqual({ owned: free, equipped: defaults });
         expect(await getLook(db, 'a')).toEqual({ avatar: 'avatar-1', cardBack: 'deck-back-1', table: 'table-1' });
         const m = await meta('a', T0);
         expect(m.inventory.equipped).toEqual(defaults);
-        expect(m.shop).toHaveLength(15);
+        expect(m.shop).toHaveLength(16);
+        // Characters: all free, all owned, one worn.
+        const characters = m.shop.filter((i) => i.kind === 'avatar');
+        expect(characters).toHaveLength(7);
+        expect(characters.every((i) => i.owned && i.price === 0 && !i.seasonOnly)).toBe(true);
+        expect(characters.filter((i) => i.equipped).map((i) => i.id)).toEqual(['avatar-1']);
         expect(m.shop.find((i) => i.id === 'deck-back-1')).toEqual({ id: 'deck-back-1', kind: 'cardBack', name: 'Eye', price: 0, seasonOnly: false, owned: true, equipped: true });
         expect(m.shop.find((i) => i.id === 'deck-face-2')).toEqual({ id: 'deck-face-2', kind: 'cardFace', name: 'Woodcut', price: null, seasonOnly: true, owned: false, equipped: false });
         expect(m.shop.filter((i) => i.owned).map((i) => i.id)).toEqual(m.inventory.owned);
@@ -953,18 +969,22 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
 
       it('buys an item for its price, once', async () => {
         await signup('a');
-        expect(await buyItem(db, 'a', 'avatar-2', T0)).toEqual({ ok: true, price: 4000, chips: START_CHIPS - 4000 });
-        expect(await chipsOf('a')).toBe(START_CHIPS - 4000);
-        expect((await getInventory(db, 'a')).owned).toContain('avatar-2');
-        expect((await ledgerRows('a')).filter((r) => r.reason === 'shop')).toMatchObject([{ delta: -4000, matchId: null }]);
+        expect(await buyItem(db, 'a', 'deck-back-2', T0)).toEqual({ ok: true, price: 6000, chips: START_CHIPS - 6000 });
+        expect(await chipsOf('a')).toBe(START_CHIPS - 6000);
+        expect((await getInventory(db, 'a')).owned).toContain('deck-back-2');
+        expect((await ledgerRows('a')).filter((r) => r.reason === 'shop')).toMatchObject([{ delta: -6000, matchId: null }]);
 
-        expect(await buyItem(db, 'a', 'avatar-2', T0)).toEqual({ ok: false, error: 'owned' });
-        expect(await buyItem(db, 'a', 'avatar-1', T0)).toEqual({ ok: false, error: 'owned' }); // default
+        expect(await buyItem(db, 'a', 'deck-back-2', T0)).toEqual({ ok: false, error: 'owned' });
+        expect(await buyItem(db, 'a', 'deck-back-1', T0)).toEqual({ ok: false, error: 'owned' }); // default
+        // Characters are nothing to buy: everybody has them.
+        for (const id of ['avatar-1', 'avatar-2', 'avatar-4', 'avatar-6', 'avatar-default']) {
+          expect(await buyItem(db, 'a', id, T0)).toEqual({ ok: false, error: 'owned' });
+        }
         expect(await buyItem(db, 'a', 'hat-9', T0)).toEqual({ ok: false, error: 'notFound' });
         expect(await buyItem(db, 'a', 'table-2', T0)).toEqual({ ok: false, error: 'seasonOnly' });
-        expect(await buyItem(db, 'a', 'deck-back-3', T0)).toEqual({ ok: false, error: 'tooPoor' }); // 12000 > 6000
-        await expect(buyItem(db, 'nobody', 'avatar-2', T0)).rejects.toThrow(/unknown user/);
-        expect(await chipsOf('a')).toBe(START_CHIPS - 4000);
+        expect(await buyItem(db, 'a', 'deck-back-3', T0)).toEqual({ ok: false, error: 'tooPoor' }); // 12000 > 4000
+        await expect(buyItem(db, 'nobody', 'deck-back-2', T0)).rejects.toThrow(/unknown user/);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 6000);
         expect((await ledgerRows('a')).filter((r) => r.reason === 'shop')).toHaveLength(1);
         await expectInvariant();
       });
@@ -974,19 +994,18 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         const same = await Promise.all(Array.from({ length: 5 }, () => buyItem(db, 'a', 'deck-back-2', T0)));
         expect(same.filter((r) => r.ok)).toHaveLength(1);
         expect(await chipsOf('a')).toBe(START_CHIPS - 6000);
-        // 4000 left: only one of the two 4000 items fits.
-        const two = await Promise.all([buyItem(db, 'a', 'avatar-2', T0), buyItem(db, 'a', 'avatar-3', T0)]);
-        expect(two.filter((r) => r.ok)).toHaveLength(1);
-        expect(two.find((r) => !r.ok)).toEqual({ ok: false, error: 'tooPoor' });
-        expect(await chipsOf('a')).toBe(0);
+        // 4000 left: neither of the dearer items fits, and nothing is taken.
+        const two = await Promise.all([buyItem(db, 'a', 'deck-back-3', T0), buyItem(db, 'a', 'table-3', T0)]);
+        expect(two).toEqual([{ ok: false, error: 'tooPoor' }, { ok: false, error: 'tooPoor' }]);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 6000);
         await expectInvariant();
       });
 
       it('equips only what is owned', async () => {
         await signup('a');
-        expect(await equipItem(db, 'a', 'avatar-2')).toEqual({ ok: false, error: 'notOwned' });
+        expect(await equipItem(db, 'a', 'deck-back-2')).toEqual({ ok: false, error: 'notOwned' });
+        expect(await equipItem(db, 'a', 'table-2')).toEqual({ ok: false, error: 'notOwned' });
         expect(await equipItem(db, 'a', 'hat-9')).toEqual({ ok: false, error: 'notFound' });
-        await buyItem(db, 'a', 'avatar-2', T0);
         await buyItem(db, 'a', 'deck-back-2', T0);
         const worn = await equipItem(db, 'a', 'avatar-2');
         expect(worn).toEqual({ ok: true, equipped: { cardBack: 'deck-back-1', cardFace: 'deck-face-1', avatar: 'avatar-2', table: 'table-1' } });
@@ -998,7 +1017,49 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         expect((await equipItem(db, 'a', 'avatar-1')).ok).toBe(true);
         expect((await getLook(db, 'a')).avatar).toBe('avatar-1');
         await expect(equipItem(db, 'nobody', 'avatar-1')).rejects.toThrow(/unknown user/);
-        expect(await chipsOf('a')).toBe(START_CHIPS - 10000);
+        expect(await chipsOf('a')).toBe(START_CHIPS - 6000);
+      });
+
+      it('lets anybody be any character without a purchase', async () => {
+        await signup('a');
+        for (const id of ['avatar-default', 'avatar-2', 'avatar-3', 'avatar-4', 'avatar-5', 'avatar-6', 'avatar-1']) {
+          const worn = await equipItem(db, 'a', id);
+          expect(worn).toMatchObject({ ok: true, equipped: { avatar: id } });
+          expect((await getLook(db, 'a')).avatar).toBe(id);
+        }
+        // The faces of the computer players are not in the catalogue.
+        expect(await equipItem(db, 'a', 'bot-raban')).toEqual({ ok: false, error: 'notFound' });
+        expect(await chipsOf('a')).toBe(START_CHIPS);
+        expect(await ledgerRows('a')).toHaveLength(1); // the signup grant
+        expect(await db.orm.select().from(userItems).where(eq(userItems.userId, 'a'))).toEqual([]);
+        await expectInvariant();
+      });
+
+      it('leaves portraits bought or earned before they became free as they are', async () => {
+        await signup('a');
+        // What the old shop and season track left behind: 4000 chips spent on a portrait, one from the season, one worn.
+        const at = new Date(T0);
+        await db.orm.update(users).set({ chips: START_CHIPS - 4000 }).where(eq(users.id, 'a'));
+        await db.orm.insert(ledger).values({ userId: 'a', delta: -4000, reason: 'shop', createdAt: at });
+        await db.orm.insert(userItems).values([
+          { userId: 'a', itemId: 'avatar-2', source: 'shop', createdAt: at },
+          { userId: 'a', itemId: 'avatar-4', source: 'season', createdAt: at },
+        ]);
+        await db.orm.insert(userEquipped).values({ userId: 'a', kind: 'avatar', itemId: 'avatar-2' });
+
+        // Still worn, still owned once, and the chips stay spent.
+        expect((await getLook(db, 'a')).avatar).toBe('avatar-2');
+        const m = await meta('a', T0);
+        expect(m.chips).toBe(START_CHIPS - 4000);
+        expect(m.inventory.owned.filter((id) => id === 'avatar-2' || id === 'avatar-4')).toEqual(['avatar-2', 'avatar-4']);
+        expect(m.shop.filter((i) => i.kind === 'avatar' && i.equipped).map((i) => i.id)).toEqual(['avatar-2']);
+        expect(await buyItem(db, 'a', 'avatar-2', T0)).toEqual({ ok: false, error: 'owned' });
+        expect((await equipItem(db, 'a', 'avatar-6')).ok).toBe(true);
+        expect((await equipItem(db, 'a', 'avatar-4')).ok).toBe(true);
+        expect((await getLook(db, 'a')).avatar).toBe('avatar-4');
+        expect(await chipsOf('a')).toBe(START_CHIPS - 4000);
+        expect(await db.orm.select({ itemId: userItems.itemId }).from(userItems).where(eq(userItems.userId, 'a'))).toHaveLength(2);
+        await expectInvariant();
       });
     });
 

@@ -7,6 +7,7 @@ import { NAME_MAX_LENGTH, tierFor } from '@tycoon/protocol';
 import { ratingOf, type AccountState } from './account';
 import { Art } from './Art';
 import type { ArtSlot } from './art-slots';
+import { CharacterDialog, characterName } from './Character';
 import { Avatar, avatarSlot, Icon, RankBadge, Stars, type IconName } from './parts';
 import { cutMode, setCutMode, type CutMode } from './cut-settings';
 import { initSound, isMuted, playSfx, setMuted } from './sound';
@@ -237,27 +238,31 @@ export function SoundToggle() {
   );
 }
 
-/** Top right: who you are, your chips, the daily bonus, sound. Keeps its footprint while the account loads. */
+/** Top right: who you are, your chips, the daily bonus, sound. The portrait opens the character select, the name the profile. Keeps its footprint while the account loads. */
 export function Hud({ acc, bonus = true }: { acc: AccountState; bonus?: boolean }) {
   const { account } = acc;
-  const [profile, setProfile] = useState(false);
+  const [sheet, setSheet] = useState<'profile' | 'character' | null>(null);
   const rating = ratingOf(account);
   const bonusReady = !!account && (account.nextBonusAt === null || account.nextBonusAt <= Date.now());
 
   return (
     <>
       {account ? (
-        <button type="button" className="f-me" onClick={() => setProfile(true)} aria-label={en.hudProfileOpen(account.name)} title={en.hudProfileTitle}>
-          <Avatar name={account.name} slot={avatarSlot(account.look)} />
-          <span className="f-me-text">
-            <b>{account.name}</b>
-            <span className="f-me-rank">
-              <RankBadge rating={rating} />
-              <span className="f-me-tier">{tierName(tierFor(rating))}</span>
-              <Stars rating={rating} />
+        <span className="f-me" data-character={account.look?.avatar}>
+          <button type="button" className="f-me-pic" onClick={() => setSheet('character')} aria-label={en.hudCharacterOpen} title={en.hudCharacterOpen}>
+            <Avatar name={account.name} slot={avatarSlot(account.look)} />
+          </button>
+          <button type="button" className="f-me-info" onClick={() => setSheet('profile')} aria-label={en.hudProfileOpen(account.name)} title={en.hudProfileTitle}>
+            <span className="f-me-text">
+              <b>{account.name}</b>
+              <span className="f-me-rank">
+                <RankBadge rating={rating} />
+                <span className="f-me-tier">{tierName(tierFor(rating))}</span>
+                <Stars rating={rating} />
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+        </span>
       ) : (
         <span className={`f-me ghost${account === undefined ? ' loading' : ''}`} aria-hidden />
       )}
@@ -282,7 +287,8 @@ export function Hud({ acc, bonus = true }: { acc: AccountState; bonus?: boolean 
         </button>
       )}
       <SoundToggle />
-      {profile && account && <ProfileDialog acc={acc} onClose={() => setProfile(false)} />}
+      {sheet === 'profile' && account && <ProfileDialog acc={acc} onClose={() => setSheet(null)} onCharacter={() => setSheet('character')} />}
+      {sheet === 'character' && account && <CharacterDialog acc={acc} onClose={() => setSheet(null)} />}
     </>
   );
 }
@@ -293,7 +299,7 @@ const CUT_CHOICES: { value: CutMode; label: string }[] = [
   { value: 'off', label: en.profileCutsOff },
 ];
 
-function ProfileDialog({ acc, onClose }: { acc: AccountState; onClose: () => void }) {
+function ProfileDialog({ acc, onClose, onCharacter }: { acc: AccountState; onClose: () => void; onCharacter: () => void }) {
   const account = acc.account!;
   const [name, setName] = useState(account.name);
   const [failed, setFailed] = useState(false);
@@ -321,7 +327,10 @@ function ProfileDialog({ acc, onClose }: { acc: AccountState; onClose: () => voi
       <form className="f-sheet" onSubmit={submit}>
         <h2 id="profile-title">{en.profileTitle}</h2>
         <div className="f-profile">
-          <Avatar name={name || account.name} slot={avatarSlot(account.look)} />
+          <button type="button" className="f-profile-pic" onClick={onCharacter} aria-label={en.hudCharacterOpen} title={en.hudCharacterOpen}>
+            <Avatar name={name || account.name} slot={avatarSlot(account.look)} />
+            <span>{characterName(account.look?.avatar)}</span>
+          </button>
           <div>
             <span className="f-rankline">
               <RankBadge rating={rating} />

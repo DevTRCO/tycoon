@@ -87,18 +87,22 @@ At the table the bottom edge sits on a panel edge, so shoulders run out of the f
 **Set consistency.** All ten are one cast drawn by one hand. Same head size, same eye line, same line weight.
 Vary age, gender, build and background colour so two neighbours never look alike.
 
+The seven `avatar-*` pictures are the characters a player can be. All of them are free for everybody from the
+start; the names are in the catalogue (`packages/protocol/src/meta.ts`). The three `bot-*` pictures belong to
+the computer players only.
+
 | Slot | Character |
 | --- | --- |
-| `avatar-default` | A newcomer. Plain coat, cap, open face. Neutral on purpose. Paper background |
+| `avatar-default` | Tavin, a newcomer. Plain coat, cap, open face. Neutral on purpose. Paper background |
 | `bot-mika` | The easy-going one. Loose scarf, half smile, a card tucked behind the ear. Stone background |
 | `bot-juno` | The focused one. Sharp bob, round glasses, cards held close. Ink background |
 | `bot-raban` | The merciless one. High collar, hooded eyes, a raven feather on the lapel. Red background |
-| `avatar-1` | The dealer. Waistcoat, sleeve garters, visor |
-| `avatar-2` | The fortune teller. Headscarf, large earrings, one raised eyebrow |
-| `avatar-3` | The dock worker. Flat cap, rolled collar, broad jaw |
-| `avatar-4` | The heiress. Fur collar, veil hat. Season reward, so richer ornament |
-| `avatar-5` | The student. Messy hair, pencil behind the ear, loose tie |
-| `avatar-6` | The old tycoon. Top hat, monocle, heavy moustache. The most expensive portrait, so the most ornament |
+| `avatar-1` | Emrik, the dealer. Waistcoat, sleeve garters, visor |
+| `avatar-2` | Sarelle, the fortune teller. Headscarf, large earrings, one raised eyebrow |
+| `avatar-3` | Brask, the dock worker. Flat cap, rolled collar, broad jaw |
+| `avatar-4` | Odalie, the heiress. Fur collar, veil hat. Richer ornament |
+| `avatar-5` | Fenno, the student. Messy hair, pencil behind the ear, loose tie |
+| `avatar-6` | Ardwin, the old tycoon. Top hat, monocle, heavy moustache. The most ornament |
 
 ## 6. Rank emblems
 
