@@ -312,7 +312,7 @@ html { touch-action: manipulation; }
 .tools { display: flex; gap: 10px; }
 .emotes { position: relative; }
 /* The open row reaches up over the table, which normally lies above your side. */
-.me:has(.emote-row) { z-index: 5; }
+.me:has(.emote-row), .me:has(.say), .me:has(.bubble) { z-index: 5; }
 .tool { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; min-height: 44px; padding: 0 13px; background: var(--ink); color: var(--paper); outline: 2px solid var(--paper); outline-offset: -2px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .08em; font-size: 13px; transform: skewX(-10deg); transition: background-color .15s, color .15s, opacity .15s; }
 .tool.on { background: var(--paper); color: var(--ink); }
 .tool:focus-visible, .emote-row button:focus-visible, .sheet-x:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
