@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { equipItem } from '@tycoon/db';
 import { fail, metaResponse, playerPost } from '../shared';
 
-/** Equips the owned cosmetic `{ id }` in the slot of its kind. */
+/** Equips the owned cosmetic `{ id }` in the slot of its kind. Characters are owned by everybody. */
 export async function POST(request: NextRequest) {
   const who = await playerPost(request);
   if (who instanceof NextResponse) return who;

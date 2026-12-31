@@ -5,6 +5,7 @@ import { Suspense, useEffect, useLayoutEffect, useState, type FormEvent, type Re
 import { MODES, NAME_MAX_LENGTH, TABLE_ID_PATTERN, tierFor, type BotLevel, type Mode, type Rounds } from '@tycoon/protocol';
 import { ratingOf, useAccount } from '../components/account';
 import type { ArtSlot } from '../components/art-slots';
+import { CharacterField, FIRST_CHARACTER } from '../components/Character';
 import { Banner, Frame, Hud, Stack, Toggle, useGo } from '../components/Frame';
 import { RankBadge, Stars } from '../components/parts';
 import { activeTable, forgetActiveTable } from '../components/useTable';
@@ -78,6 +79,7 @@ function Start() {
   const { out, go } = useGo(screen);
 
   const [name, setName] = useState('');
+  const [character, setCharacter] = useState(FIRST_CHARACTER);
   const [rounds, setRounds] = useState<Rounds>(3);
   const [level, setLevel] = useState<BotLevel>('normal');
   const [code, setCode] = useState('');
@@ -88,7 +90,7 @@ function Start() {
 
   async function submitName(event: FormEvent) {
     event.preventDefault();
-    await acc.saveName(name);
+    await acc.saveName(name, character);
   }
 
   async function searchRanked() {
@@ -168,6 +170,7 @@ function Start() {
           {en.nameLabel}
         </label>
         <input id="name" className="f-input" value={name} maxLength={NAME_MAX_LENGTH} placeholder={en.namePlaceholder} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
+        <CharacterField value={character} onChange={setCharacter} disabled={acc.busy} />
         <button className="f-go" type="submit" disabled={acc.busy}>
           {en.nameGo}
         </button>

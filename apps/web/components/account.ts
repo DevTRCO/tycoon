@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { Account as DbAccount } from '@tycoon/db';
-import { START_RATING, type Look } from '@tycoon/protocol';
+import { START_RATING, type Look, type MetaView } from '@tycoon/protocol';
 import { en } from './strings';
 
 /** The account as the API sends it; `rating` is absent on servers that predate ranked play. */
@@ -48,12 +48,13 @@ export function useAccount() {
     };
   }, []);
 
-  const saveName = useCallback(async (name: string): Promise<boolean> => {
+  /** Saves the name; with `avatar` the player also becomes that character (the first visit does both in one step). */
+  const saveName = useCallback(async (name: string, avatar?: string): Promise<boolean> => {
     setBusy(true);
     const response = await fetch('/api/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(avatar ? { name, avatar } : { name }),
     }).catch(() => null);
     setBusy(false);
     if (!response?.ok) {
@@ -63,6 +64,22 @@ export function useAccount() {
     const data = (await response.json()) as SessionResponse;
     setAccount(data.account);
     setNote(null);
+    return true;
+  }, []);
+
+  /** Becomes another character. Every character is free, so this only fails when the request does. */
+  const saveCharacter = useCallback(async (id: string): Promise<boolean> => {
+    setBusy(true);
+    const response = await fetch('/api/meta/equip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    }).catch(() => null);
+    const view = response?.ok ? ((await response.json().catch(() => null)) as MetaView | null) : null;
+    setBusy(false);
+    if (!view?.inventory) return false;
+    const { avatar, cardBack, table } = view.inventory.equipped;
+    setAccount((now) => (now ? { ...now, chips: view.chips, look: { avatar, cardBack, table } } : now));
     return true;
   }, []);
 
@@ -77,7 +94,7 @@ export function useAccount() {
   /** Takes over values another call already brought back (chips after a purchase, the equipped look). */
   const patch = useCallback((values: Partial<Account>) => setAccount((now) => (now ? { ...now, ...values } : now)), []);
 
-  return { account, note, setNote, busy, saveName, claimBonus, patch };
+  return { account, note, setNote, busy, saveName, saveCharacter, claimBonus, patch };
 }
 
 export type AccountState = ReturnType<typeof useAccount>;

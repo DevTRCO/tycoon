@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { MAX_SEATS, NAME_MAX_LENGTH, tierFor, type ClientMessage, type Mode, type RejectReason } from '@tycoon/protocol';
 import { ratingOf, useAccount } from './account';
+import { CharacterField, FIRST_CHARACTER } from './Character';
 import { Frame, SoundToggle, useGo } from './Frame';
 import { Avatar, avatarSlot, RankBadge, Stars } from './parts';
 import { chips, en, tierName } from './strings';
@@ -55,6 +56,7 @@ export function Rejected({ reason, onRetry }: { reason: RejectReason; onRetry: (
 /** Shown to someone who opens a room link without having picked a name yet. */
 export function NameGate({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
+  const [character, setCharacter] = useState(FIRST_CHARACTER);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -65,7 +67,7 @@ export function NameGate({ onDone }: { onDone: () => void }) {
     const response = await fetch('/api/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, avatar: character }),
     }).catch(() => null);
     setBusy(false);
     if (response?.ok) onDone();
@@ -88,6 +90,7 @@ export function NameGate({ onDone }: { onDone: () => void }) {
             {en.nameLabel}
           </label>
           <input id="gate-name" className="f-input" value={name} maxLength={NAME_MAX_LENGTH} placeholder={en.namePlaceholder} autoFocus autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
+          <CharacterField value={character} onChange={setCharacter} disabled={busy} />
           {failed && <p className="f-warn">{en.saveFailed}</p>}
           <button className="f-go" type="submit" disabled={busy}>
             {en.gateGo}
