@@ -300,7 +300,7 @@ export const en = {
   resumeText: 'You have a match running.',
   resumeBack: 'Back to table',
   resumeHide: 'Hide',
-  nameTitle: 'New here',
+  nameTitle: 'Your player',
   nameLabel: 'Your table name',
   namePlaceholder: 'Guest',
   nameGo: 'Play',

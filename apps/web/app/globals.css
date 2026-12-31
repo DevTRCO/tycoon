@@ -823,6 +823,7 @@ html { touch-action: manipulation; }
   .prompt { font-size: 13px; text-align: right; line-height: 1.15; }
   .prompt.go { font-size: 15px; padding: 3px 8px; white-space: nowrap; }
   .plate .score { display: none; }
+  .plate:not(:has(.title-badge, .rank-badge)) { display: none; }
   .me-plate .say { left: 0; bottom: calc(100% + 10px); }
   .me-plate .say::after { display: none; }
   .hand-wrap { padding: 0 4px; }
@@ -886,6 +887,7 @@ html { touch-action: manipulation; }
   .title-badge { font-size: 14px; line-height: 18px; padding: 2px 9px; margin: -6px 0 -6px -6px; }
   .plate .left .n { font-size: 22px; }
   .plate .score { display: none; }
+  .plate:not(:has(.title-badge, .rank-badge)) { display: none; }
   .rev-note { position: absolute; left: 0; bottom: calc(100% + 6px); font-size: 12px; }
   .cue { flex-direction: row; align-items: center; gap: 10px; }
   .prompt, .prompt.go { font-size: 13px; line-height: 1.1; max-width: 150px; }
