@@ -321,7 +321,7 @@ export const SEASON_STEPS: readonly SeasonStepDef[] = [
   { index: 1, threshold: 50, reward: chips(500) },
   { index: 2, threshold: 120, reward: chips(1000) },
   { index: 3, threshold: 220, reward: chips(1500) },
-  { index: 4, threshold: 350, reward: item('avatar-4') },
+  { index: 4, threshold: 350, reward: chips(2000) },
   { index: 5, threshold: 500, reward: chips(2500) },
   { index: 6, threshold: 700, reward: item('table-2') },
   { index: 7, threshold: 950, reward: chips(4000) },
@@ -348,7 +348,7 @@ export interface CosmeticDef {
   price: number | null;
   /** Only to be had from the season track. */
   seasonOnly: boolean;
-  /** Owned by everybody and worn until something else is equipped. */
+  /** Owned by everybody without a purchase. The first such item of a kind is worn until something else is equipped. */
   isDefault: boolean;
 }
 
@@ -363,12 +363,14 @@ export const COSMETICS: readonly CosmeticDef[] = [
   season('deck-back-4', 'cardBack', 'Midnight'),
   free('deck-face-1', 'cardFace', 'Tarot Black and Red'),
   season('deck-face-2', 'cardFace', 'Woodcut'),
-  free('avatar-1', 'avatar', 'Portrait 1'),
-  sold('avatar-2', 'avatar', 'Portrait 2', 4000),
-  sold('avatar-3', 'avatar', 'Portrait 3', 4000),
-  season('avatar-4', 'avatar', 'Portrait 4'),
-  sold('avatar-5', 'avatar', 'Portrait 5', 8000),
-  sold('avatar-6', 'avatar', 'Portrait 6', 15000),
+  // Characters: every portrait belongs to everybody from the start. The first one is worn until another is picked.
+  free('avatar-1', 'avatar', 'Emrik'),
+  free('avatar-2', 'avatar', 'Sarelle'),
+  free('avatar-3', 'avatar', 'Brask'),
+  free('avatar-4', 'avatar', 'Odalie'),
+  free('avatar-5', 'avatar', 'Fenno'),
+  free('avatar-6', 'avatar', 'Ardwin'),
+  free('avatar-default', 'avatar', 'Tavin'),
   free('table-1', 'table', 'Ink'),
   season('table-2', 'table', 'Red Cloth'),
   sold('table-3', 'table', 'Paper', 20000),
@@ -376,6 +378,15 @@ export const COSMETICS: readonly CosmeticDef[] = [
 
 export function cosmetic(id: unknown): CosmeticDef | undefined {
   return typeof id === 'string' ? COSMETICS.find((c) => c.id === id) : undefined;
+}
+
+/** The characters a player can be, in catalogue order. All of them are free and owned by everybody. */
+export const CHARACTERS: readonly CosmeticDef[] = COSMETICS.filter((c) => c.kind === 'avatar');
+
+/** The id of a character, or null for anything else. */
+export function cleanCharacter(id: unknown): string | null {
+  const def = cosmetic(id);
+  return def && def.kind === 'avatar' ? def.id : null;
 }
 
 export function defaultCosmetic(kind: CosmeticKind): string {

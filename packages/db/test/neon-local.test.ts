@@ -126,8 +126,8 @@ describe.skipIf(!url)('Neon driver against local Postgres', () => {
           settle(),
           settle(),
           recordSoloMatch(db, { matchId: `solo-${n % 6}`, player: who, place: 1, rounds: 1, level: 'easy', stats: stats[who] }, now),
-          buyItem(db, who, 'avatar-2', now),
-          equipItem(db, who, 'avatar-1'),
+          buyItem(db, who, 'deck-back-2', now),
+          equipItem(db, who, 'avatar-3'),
           ...goals.map((g) => {
             const claim = claimGoal(db, who, g.id, now);
             claims.push(claim);
@@ -149,8 +149,8 @@ describe.skipIf(!url)('Neon driver against local Postgres', () => {
       const by = Object.fromEntries(rows.map((r) => [r.reason, r]));
       expect(by.goal?.total ?? 0).toBe(paid);
       expect(by.goal?.n ?? 0).toBe(all.filter((g) => g.claimed).length);
-      expect(by.shop).toEqual({ reason: 'shop', total: -4000, n: 1 });
-      expect(meta.inventory.owned).toContain('avatar-2');
+      expect(by.shop).toEqual({ reason: 'shop', total: -6000, n: 1 });
+      expect(meta.inventory.owned).toContain('deck-back-2');
       expect(rows.reduce((sum, r) => sum + r.total, 0)).toBe(meta.chips);
     }
     await resetData(db);

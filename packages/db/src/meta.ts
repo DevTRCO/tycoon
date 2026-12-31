@@ -329,7 +329,10 @@ export async function buyItem(db: Db, userId: string, itemId: string, now: numbe
 
 export type EquipItemResult = { ok: true; equipped: Equipped } | { ok: false; error: 'notFound' | 'notOwned' };
 
-/** Wears an owned item in the slot of its kind. Throws if the user does not exist. */
+/**
+ * Wears an owned item in the slot of its kind. Characters (kind 'avatar') are free defaults, so anybody
+ * can wear any of them. Throws if the user does not exist.
+ */
 export async function equipItem(db: Db, userId: string, itemId: string): Promise<EquipItemResult> {
   assertId(userId, 'userId');
   const def = cosmetic(itemId);

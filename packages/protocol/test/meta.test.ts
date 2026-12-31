@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHARACTERS,
   COSMETICS,
   COSMETIC_KINDS,
   DAILY_GOAL_SLOTS,
@@ -8,11 +9,13 @@ import {
   SEASON_STEPS,
   WEEKLY_GOAL_SLOTS,
   activeGoals,
+  cleanCharacter,
   cleanLook,
   cleanStats,
   cleanStatsRecord,
   cosmetic,
   dayKey,
+  defaultCosmetic,
   goalIncrement,
   nextWeekAt,
   seasonEndsAt,
@@ -117,13 +120,17 @@ describe('season', () => {
     SEASON_STEPS.forEach((s, i) => i > 0 && expect(s.threshold).toBeGreaterThan(SEASON_STEPS[i - 1]!.threshold));
     const items = SEASON_STEPS.flatMap((s) => (s.reward.kind === 'item' ? [s.reward.id] : []));
     expect(items.sort()).toEqual(COSMETICS.filter((c) => c.seasonOnly).map((c) => c.id).sort());
+    // No step pays out something everybody owns anyway.
+    expect(items.some((id) => cosmetic(id)?.isDefault || cosmetic(id)?.kind === 'avatar')).toBe(false);
+    expect(SEASON_STEPS[3]!.reward).toEqual({ kind: 'chips', amount: 2000 });
   });
 });
 
 describe('cosmetics', () => {
   it('has one free default per kind and a price or the season for everything else', () => {
     for (const kind of COSMETIC_KINDS) {
-      expect(COSMETICS.filter((c) => c.kind === kind && c.isDefault)).toHaveLength(1);
+      if (kind !== 'avatar') expect(COSMETICS.filter((c) => c.kind === kind && c.isDefault)).toHaveLength(1);
+      expect(cosmetic(defaultCosmetic(kind))).toMatchObject({ kind, isDefault: true });
     }
     expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(COSMETICS.length);
     for (const c of COSMETICS) {
@@ -131,12 +138,29 @@ describe('cosmetics', () => {
       else if (c.seasonOnly) expect(c.price).toBeNull();
       else expect(c.price).toBeGreaterThan(0);
     }
-    expect(cosmetic('avatar-5')?.price).toBe(8000);
+    expect(cosmetic('deck-back-3')?.price).toBe(12000);
     expect(cosmetic('nope')).toBeUndefined();
     expect(cosmetic(7)).toBeUndefined();
   });
 
+  it('gives every character to everybody for free, each under its own name', () => {
+    expect(CHARACTERS.map((c) => c.id)).toEqual(['avatar-1', 'avatar-2', 'avatar-3', 'avatar-4', 'avatar-5', 'avatar-6', 'avatar-default']);
+    expect(CHARACTERS.every((c) => c.isDefault && c.price === 0 && !c.seasonOnly)).toBe(true);
+    const names = CHARACTERS.map((c) => c.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((name) => /^[A-Z][a-z]+$/.test(name))).toBe(true);
+    // Existing players without a pick keep the face they had.
+    expect(DEFAULT_LOOK.avatar).toBe('avatar-1');
+    expect(cleanCharacter('avatar-default')).toBe('avatar-default');
+    expect(cleanCharacter('avatar-6')).toBe('avatar-6');
+    // The faces of the computer players are not on offer.
+    expect(cleanCharacter('bot-mika')).toBeNull();
+    expect(cleanCharacter('table-2')).toBeNull();
+    expect(cleanCharacter(undefined)).toBeNull();
+  });
+
   it('cleans looks against the catalogue', () => {
+    expect(cleanLook({ avatar: 'avatar-default', cardBack: 'deck-back-1', table: 'table-1' })?.avatar).toBe('avatar-default');
     expect(cleanLook({ avatar: 'avatar-3', cardBack: 'deck-back-2', table: 'table-3', extra: 1 })).toEqual({ avatar: 'avatar-3', cardBack: 'deck-back-2', table: 'table-3' });
     // Wrong kind, unknown id, wrong type: the default of the kind.
     expect(cleanLook({ avatar: 'table-2', cardBack: '<script>', table: 5 })).toEqual(DEFAULT_LOOK);
