@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { recordSoloMatch, refundMatch, settleMatch, startMatch } from '@tycoon/db';
-import { cleanStats, cleanStatsRecord, verifyToken, type MatchCall, type MatchCallResult } from '@tycoon/protocol';
+import { recordSoloMatch, refundMatch, settleHoldemMatch, settleMatch, startMatch } from '@tycoon/db';
+import {
+  cleanHoldemSettleCall,
+  cleanStats,
+  cleanStatsRecord,
+  verifyToken,
+  type HoldemSettleCall,
+  type HoldemSettleResult,
+  type MatchCall,
+  type MatchCallResult,
+} from '@tycoon/protocol';
 import { db, secret } from '../../../../lib/server';
 
 /**
@@ -11,11 +20,20 @@ export async function POST(request: NextRequest) {
   if (Number(request.headers.get('content-length') ?? 0) > 4000) {
     return NextResponse.json({ ok: false, error: 'tooLarge' } satisfies MatchCallResult, { status: 413 });
   }
-  const call = await verifyToken<MatchCall & { exp?: number }>(await request.text(), secret(), 'match');
-  if (!call || typeof call.exp !== 'number') {
+  const signed = await verifyToken<(MatchCall | HoldemSettleCall) & { exp?: number }>(await request.text(), secret(), 'match');
+  if (!signed || typeof signed.exp !== 'number') {
     return NextResponse.json({ ok: false, error: 'unauthorized' } satisfies MatchCallResult, { status: 401 });
   }
   const database = await db();
+  if (signed.kind === 'holdemSettle') {
+    // A finished Texas Hold'em match: its own rating and counters, nothing of Tycoon changes.
+    const holdem = cleanHoldemSettleCall(signed);
+    if (!holdem) return NextResponse.json({ ok: false, error: 'badMatch' } satisfies HoldemSettleResult);
+    const settled = await settleHoldemMatch(database, holdem);
+    const answer: HoldemSettleResult = settled.ok ? { ok: true, rating: settled.rating } : settled;
+    return NextResponse.json(answer);
+  }
+  const call = signed;
   let result: MatchCallResult;
   if (call.kind === 'settle') {
     const mode = call.mode === undefined ? 'ranked' : call.mode;

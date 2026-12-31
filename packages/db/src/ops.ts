@@ -23,6 +23,10 @@ export interface Account {
   matchesPlayed: number;
   matchesWon: number;
   rating: number;
+  /** Texas Hold'em: its own rating and counters. */
+  holdemRating: number;
+  holdemPlayed: number;
+  holdemWon: number;
   /** Epoch ms at which the daily bonus becomes available; null = available now. */
   nextBonusAt: number | null;
 }
@@ -69,6 +73,9 @@ function toAccount(row: UserRow, now: number): Account {
     matchesPlayed: row.matchesPlayed,
     matchesWon: row.matchesWon,
     rating: row.rating,
+    holdemRating: row.holdemRating,
+    holdemPlayed: row.holdemPlayed,
+    holdemWon: row.holdemWon,
     nextBonusAt: next !== null && next > now ? next : null,
   };
 }

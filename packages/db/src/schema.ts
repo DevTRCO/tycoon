@@ -52,6 +52,10 @@ export const users = pgTable(
     matchesPlayed: integer('matches_played').notNull().default(0),
     matchesWon: integer('matches_won').notNull().default(0),
     rating: integer('rating').notNull().default(1000),
+    /** Texas Hold'em has its own rating and counters; nothing here touches the Tycoon ones. */
+    holdemRating: integer('holdem_rating').notNull().default(1000),
+    holdemPlayed: integer('holdem_played').notNull().default(0),
+    holdemWon: integer('holdem_won').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (t) => [
@@ -59,6 +63,8 @@ export const users = pgTable(
     check('users_rating_non_negative', sql`${t.rating} >= 0`),
     index('users_leaderboard_idx').on(t.chips.desc(), t.matchesWon.desc()),
     index('users_rating_idx').on(t.rating.desc(), t.matchesWon.desc()),
+    check('users_holdem_rating_non_negative', sql`${t.holdemRating} >= 0`),
+    index('users_holdem_rating_idx').on(t.holdemRating.desc(), t.holdemWon.desc()),
   ],
 );
 
@@ -223,6 +229,33 @@ export const soloMatches = pgTable(
   (t) => [index('solo_matches_user_idx').on(t.userId, t.createdAt)],
 );
 
+export const HOLDEM_MATCH_MODES = ['ranked', 'friends', 'solo'] as const;
+export type HoldemMatchMode = (typeof HOLDEM_MATCH_MODES)[number];
+
+/**
+ * Finished Texas Hold'em matches (sit and go with table chips). The key makes the report of one
+ * count once. No account chips are ever involved.
+ */
+export const holdemMatches = pgTable(
+  'holdem_matches',
+  {
+    id: text('id').primaryKey(),
+    tableId: text('table_id').notNull(),
+    mode: text('mode', { enum: HOLDEM_MATCH_MODES }).notNull(),
+    players: jsonb('players').$type<MatchPlayer[]>().notNull(),
+    /** All seats, winner first. */
+    standings: jsonb('standings').$type<string[]>().notNull(),
+    /** Hold'em rating change per human of a ranked match. */
+    rating: jsonb('rating').$type<Record<string, RatingChange>>(),
+    hands: integer('hands').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('holdem_matches_mode_valid', sql`${t.mode} in ('ranked', 'friends', 'solo')`),
+    index('holdem_matches_created_idx').on(t.createdAt),
+  ],
+);
+
 export const schema = {
   users,
   ledger,
@@ -233,5 +266,6 @@ export const schema = {
   userItems,
   userEquipped,
   soloMatches,
+  holdemMatches,
 };
 export type Schema = typeof schema;
