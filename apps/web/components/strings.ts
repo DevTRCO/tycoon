@@ -585,6 +585,9 @@ export const en = {
     // Lobby
     roomSeated: (n: number, max: number) => `${n} of ${max} seated`,
     roomStartBots: (n: number) => (n === 1 ? 'Start with 1 bot' : `Start with ${n} bots`),
+    roomAddBot: 'Add a bot',
+    roomRemoveBot: 'Remove a bot',
+    roomOpenHint: 'Stays empty',
     roomNeedTwo: 'Two players are needed.',
     roomFacts: (stack: string, hands: number) => `${stack} chips, blinds rise every ${hands} hands`,
 
@@ -732,8 +735,8 @@ export const en = {
     boardNone: "No Hold'em matches rated yet.",
 
     // Rules page
-    rulesTitle: "Hold'em rules",
-    rulesStrap: 'No limit, sit and go',
+    rulesTitle: 'Rules',
+    rulesStrap: "No limit Hold'em",
     rulesSwitch: 'Rules for',
     rulesText: {
       goal: {
