@@ -56,6 +56,12 @@ export function useMeta(acc: AccountState) {
       gone = true;
     };
   }, [take, round]);
+  // The character can also change from the HUD; then the view here is behind and is fetched again.
+  const worn = acc.account?.look?.avatar;
+  const shown = meta?.inventory.equipped.avatar;
+  useEffect(() => {
+    if (worn && shown && worn !== shown) setRound((n) => n + 1);
+  }, [worn, shown]);
   /** Loads again without leaving the page. */
   const reload = useCallback(() => {
     setMeta(undefined);

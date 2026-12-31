@@ -6,6 +6,7 @@ import type { CosmeticKind, GoalView, MetaView, SeasonStepView, ShopItem } from 
 import { useAccount } from './account';
 import { Art } from './Art';
 import { ART_SLOTS, type ArtSlot } from './art-slots';
+import { CharacterField, FIRST_CHARACTER } from './Character';
 import { Frame, Hud, useGo } from './Frame';
 import { Icon } from './parts';
 import { chips, en } from './strings';
@@ -27,6 +28,7 @@ function MetaFrame({ screen, title, strap, children }: { screen: string; title: 
   const state = useMeta(acc);
   const { out, go } = useGo(screen);
   const { meta, error, reload, signedOut } = state;
+  const [character, setCharacter] = useState(FIRST_CHARACTER);
   return (
     <Frame
       screen={screen}
@@ -51,7 +53,7 @@ function MetaFrame({ screen, title, strap, children }: { screen: string; title: 
               onSubmit={(event) => {
                 event.preventDefault();
                 const name = new FormData(event.currentTarget).get('name');
-                void acc.saveName(typeof name === 'string' ? name : '').then((ok) => ok && reload());
+                void acc.saveName(typeof name === 'string' ? name : '', character).then((ok) => ok && reload());
               }}
             >
               <h2>{en.metaErrNoSession}</h2>
@@ -59,6 +61,7 @@ function MetaFrame({ screen, title, strap, children }: { screen: string; title: 
                 {en.nameLabel}
               </label>
               <input id="meta-name" name="name" className="f-input" maxLength={16} placeholder={en.namePlaceholder} autoComplete="nickname" />
+              <CharacterField value={character} onChange={setCharacter} disabled={acc.busy} />
               <button className="f-go" type="submit" disabled={acc.busy}>
                 {en.nameGo}
               </button>
@@ -206,16 +209,18 @@ function Cost({ item }: { item: ShopItem }) {
   );
 }
 
+/** Characters belong to everybody, so only the chosen one says anything. */
 function Owned({ item }: { item: ShopItem }) {
+  if (item.kind === 'avatar' && !item.equipped) return null;
   return (
     <span className="t-state">
       {item.equipped && <Icon name="check" size={16} />}
-      {item.equipped ? en.itemEquipped : en.itemOwned}
+      {item.kind === 'avatar' ? en.characterChosen : item.equipped ? en.itemEquipped : en.itemOwned}
     </span>
   );
 }
 
-/** Deck and Look: what you own is put on with a click, the rest shows its price and leads to the shop. */
+/** Deck and Look: what you own is put on with a click, the rest shows its price and leads to the shop. Characters are all owned. */
 export function PickerScreen({ screen, title, strap, kinds }: { screen: string; title: string; strap: string; kinds: CosmeticKind[] }) {
   return (
     <MetaFrame screen={screen} title={title} strap={strap}>
@@ -305,7 +310,8 @@ function BuyDialog({ item, state, onClose }: { item: ShopItem; state: MetaState 
   );
 }
 
-const SHOP_ORDER: CosmeticKind[] = ['cardBack', 'cardFace', 'avatar', 'table'];
+/** Characters are free for everybody and not in the shop. */
+const SHOP_ORDER: CosmeticKind[] = ['cardBack', 'cardFace', 'table'];
 
 function ShopBody({ state }: { state: MetaState & { meta: MetaView } }) {
   const [buying, setBuying] = useState<string | null>(null);
