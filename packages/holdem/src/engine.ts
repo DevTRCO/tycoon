@@ -155,7 +155,7 @@ export function createMatch(settings: Partial<Settings>, seats: PlayerId[], rng:
     phase: 'waiting',
     handNo: 0,
     level: 0,
-    button: Math.floor(rng() * seats.length),
+    button: Math.min(seats.length - 1, Math.max(0, Math.floor(rng() * seats.length))),
     sbSeat: null,
     bbSeat: null,
     hand: null,
