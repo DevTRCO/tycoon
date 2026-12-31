@@ -19,7 +19,7 @@ import {
 
 describe('hold\'em client messages', () => {
   it('accepts the well formed ones', () => {
-    for (const type of ['start', 'sitOut', 'sitIn', 'rematch', 'leave'] as const) {
+    for (const type of ['start', 'addBot', 'removeBot', 'sitOut', 'sitIn', 'rematch', 'leave'] as const) {
       expect(parseHoldemClientMessage(JSON.stringify({ type, extra: 1 }))).toEqual({ type });
     }
     expect(parseHoldemClientMessage('{"type":"emote","emote":"gg"}')).toEqual({ type: 'emote', emote: 'gg' });

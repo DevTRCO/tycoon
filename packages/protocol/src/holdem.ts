@@ -142,6 +142,9 @@ export type HoldemActionType = (typeof HOLDEM_ACTIONS)[number];
 export type HoldemClientMessage =
   /** Host: start the match from the lobby. Empty seats are filled as the mode says. */
   | { type: 'start' }
+  /** Host of a friends room, before the match: seat one more computer player, or take the last one away. */
+  | { type: 'addBot' }
+  | { type: 'removeBot' }
   /**
    * A decision of the player on turn. `amount` is needed for 'bet' and 'raise' only and is the total
    * in front of the player on this street ("raise to"), as `legal.minRaiseTo` and `legal.maxRaiseTo` give it.
@@ -177,7 +180,17 @@ export function parseHoldemClientMessage(raw: unknown): HoldemClientMessage | nu
   }
   if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) return null;
   const { type, action, amount, emote } = msg as Record<string, unknown>;
-  if (type === 'start' || type === 'sitOut' || type === 'sitIn' || type === 'rematch' || type === 'leave') return { type };
+  if (
+    type === 'start' ||
+    type === 'addBot' ||
+    type === 'removeBot' ||
+    type === 'sitOut' ||
+    type === 'sitIn' ||
+    type === 'rematch' ||
+    type === 'leave'
+  ) {
+    return { type };
+  }
   if (type === 'emote') {
     return (EMOTES as readonly unknown[]).includes(emote) ? { type, emote: emote as Emote } : null;
   }
