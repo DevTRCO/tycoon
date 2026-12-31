@@ -611,7 +611,7 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
               </div>
             )}
             <div className="plate">
-              <span className="title-badge">{me.title ? TITLE_LABEL[me.title] : en.titleNoneMe}</span>
+              {me.title && <span className="title-badge">{TITLE_LABEL[me.title]}</span>}
               {meSeen.bankrupt ? (
                 <span className="rank-badge hot">{en.bankrupt}</span>
               ) : myRank ? (

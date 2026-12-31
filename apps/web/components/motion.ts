@@ -6,17 +6,17 @@ export type SweepReason = TrickEndReason;
 /** Presentation timings in ms. The stage waits on these, the pile animates with them. */
 export const T = {
   /** Flight of a played card including the slam and settle. */
-  fly: 320,
+  fly: 410,
   /** Delay between the cards of one multi-card play. */
-  stagger: 34,
+  stagger: 44,
   /** How long a finished trick stays on the table before it is swept away. */
-  hold: 420,
-  sweep: 380,
+  hold: 540,
+  sweep: 470,
   /** 8-stop and spade three: short hold, sharp cut. */
-  cutHold: 170,
-  cut: 250,
+  cutHold: 220,
+  cut: 310,
   /** The Wheel: the heap is spun off the table. */
-  wheel: 460,
+  wheel: 560,
   /** Revolution beat; the palette flips at half time. */
   beat: 900,
   /** Pause before the round overlay opens over the last card. */

@@ -54,7 +54,7 @@ function SeatView(props: Props) {
         <div className="who">
           <div className="name">{name}</div>
           <div className="meta">
-            <span className="role">{title}</span>
+            {title && <span className="role">{title}</span>}
             <span className="pts">{en.points(score)}</span>
             {!connected && <span className="away">{en.away}</span>}
           </div>

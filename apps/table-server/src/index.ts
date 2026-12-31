@@ -97,7 +97,7 @@ interface TableData {
   stats: Record<PlayerId, MatchStats>;
 }
 
-const BOT_DELAY_MS = 1100;
+const BOT_DELAY_MS = 1350;
 /** How long a disconnected player's turn waits for them to come back. */
 const AWAY_GRACE_MS = 10_000;
 const FAST_DELAY_MS = 150;

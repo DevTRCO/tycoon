@@ -124,7 +124,13 @@ html { touch-action: manipulation; }
 /* On turn the whole segment lights up; the others step back. */
 .seat.active { --e: 5px; --edge: var(--red); --seg: #33265c; --glow: #f0c45a; }
 .seat.active:nth-child(even) { --seg: #12474d; }
-.opponents:has(.seat.active) .seat:not(.active) .seg { filter: brightness(.68) saturate(.85); }
+.opponents:has(.seat.active) .seat:not(.active) .seg { filter: brightness(.45) saturate(.6); }
+.opponents:has(.seat.active) .seat:not(.active) .cap { opacity: .6; }
+/* My turn: every opponent steps back so the eye goes to the hand. */
+.table.my-turn .seat .seg { filter: brightness(.45) saturate(.6); }
+.table.my-turn .seat .cap { opacity: .6; }
+.seat.active .cap { outline: 3px solid #f0c45a; outline-offset: 2px; }
+.seat.active .turn-flag { background: #f0c45a; color: var(--ink); font-size: 13px; line-height: 16px; padding: 3px 10px; }
 /* One card left: hazard edge. */
 .seat.last { --e: 5px; --edge: repeating-linear-gradient(-45deg, var(--red) 0 9px, var(--paper) 9px 18px); }
 .seat.done .seg { filter: brightness(.5) grayscale(.7); }
@@ -867,7 +873,8 @@ html { touch-action: manipulation; }
   .mini { transform: none; }
   .rank-badge { font-size: 12px; line-height: 16px; padding: 1px 7px; }
   .rank-badge b { font-size: 16px; }
-  .turn-flag { left: 2px; top: -5px; font-size: 9px; line-height: 12px; padding: 1px 5px; }
+  /* The lit, framed segment says whose turn it is; the flag would cover the name here. */
+  .turn-flag { display: none; }
   .bubble { top: calc(100% + 8px); font-size: 12px; line-height: 15px; padding: 2px 8px; }
   .say { right: calc(var(--S) * 2 + 50px); bottom: -16px; font-size: 14px; line-height: 17px; padding: 2px 9px; }
   .pile { gap: 4px; flex-direction: row; }

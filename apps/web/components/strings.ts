@@ -34,8 +34,8 @@ export const en = {
   titleCommoner: 'Commoner',
   titlePoor: 'Poor',
   titleBeggar: 'Beggar',
-  titleNone: 'New',
-  titleNoneMe: 'New here',
+  titleNone: '',
+  titleNoneMe: '',
 
   // Errors from the table server
   errTooWeak: 'Too weak for the pile',
