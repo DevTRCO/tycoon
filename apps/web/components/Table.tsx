@@ -611,7 +611,7 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
               </div>
             )}
             <div className="plate">
-              {me.title && <span className="title-badge">{TITLE_LABEL[me.title]}</span>}
+              {me.title && !myRank && !meSeen.bankrupt && <span className="title-badge">{TITLE_LABEL[me.title]}</span>}
               {meSeen.bankrupt ? (
                 <span className="rank-badge hot">{en.bankrupt}</span>
               ) : myRank ? (
@@ -637,9 +637,11 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
           </div>
 
           <div className="cue">
-            <span className={`prompt${myTurn || give ? ' go' : ''}`} key={myTurn || give ? 'go' : 'wait'}>
-              {prompt}
-            </span>
+            {view.phase === 'exchange' && (
+              <span className={`prompt${give ? ' go' : ''}`} key={give ? 'go' : 'wait'}>
+                {prompt}
+              </span>
+            )}
             <div className="actions cluster">
               {!give && (
                 <button
@@ -654,9 +656,6 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
                 </button>
               )}
               <Dial deadline={clockOn ? deadline! : null} mine={clockMine} />
-              <button className="btn ghost tip" disabled={!canTip} onClick={(event) => (unfocus(event), tip())} aria-keyshortcuts="T" title={en.keyHint}>
-                {en.hint}
-              </button>
               {give ? (
                 <button className="btn primary" disabled={!canGive} onClick={giveCards} aria-keyshortcuts="Enter" title={en.keyEnter}>
                   {en.give}
@@ -670,22 +669,6 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
           </div>
 
           <div className="side">
-            <ul className="hints" aria-hidden>
-              <li>
-                <kbd>Enter</kbd> {give ? en.give : en.play}
-              </li>
-              {!give && (
-                <li>
-                  <kbd>P</kbd> {en.pass}
-                </li>
-              )}
-              <li>
-                <kbd>T</kbd> {en.hint}
-              </li>
-              <li>
-                <kbd>Esc</kbd> {en.keyClear}
-              </li>
-            </ul>
             <div className="tools">
               <Emotes open={emotesOpen} onOpen={setEmotesOpen} onSend={(kind) => send({ type: 'emote', emote: kind })} />
               <button

@@ -148,16 +148,6 @@ export function RoundInfo({ state, mode, titleLabel, onClose }: InfoProps) {
   useEffect(() => {
     close.current?.querySelector<HTMLElement>('button')?.focus();
   }, []);
-  const switches: [string, boolean][] = [
-    [en.ruleJokers(rules.jokers), rules.jokers > 0],
-    [en.ruleRevolution, rules.revolution],
-    [en.ruleEightStop, rules.eightStop],
-    [en.ruleSpadeThree, rules.spadeThreeBeatsJoker],
-    [en.ruleExchange, rules.exchange],
-    [en.ruleBankruptcy, rules.bankruptcy],
-  ];
-  const wheels = wheelCount(rules) > 0;
-  if (wheels) switches.push([en.ruleWheel, true]);
   return (
     <>
       <div className="sheet-veil" onClick={onClose} aria-hidden />
@@ -168,32 +158,6 @@ export function RoundInfo({ state, mode, titleLabel, onClose }: InfoProps) {
           </h2>
           <Close onClose={onClose} label={en.infoClose} />
         </header>
-        <dl className="info-facts">
-          <div>
-            <dt>{en.infoMode}</dt>
-            <dd>{MODE_LABEL[mode]}</dd>
-          </div>
-          {mode === 'solo' && state.level && (
-            <div>
-              <dt>{en.infoBots}</dt>
-              <dd>{LEVEL_LABEL[state.level] ?? state.level}</dd>
-            </div>
-          )}
-        </dl>
-        <ul className="info-rules" aria-label={en.infoRules}>
-          {switches.map(([label, on]) => (
-            <li key={label} className={on ? 'on' : 'off'}>
-              <span className="sr-only">{on ? `${en.infoOn}: ` : `${en.infoOff}: `}</span>
-              {label}
-            </li>
-          ))}
-        </ul>
-        {wheels && (
-          <p className="info-note">
-            <b>{en.ruleWheel}</b>
-            {en.ruleWheelNote}
-          </p>
-        )}
         <table className="info-scores">
           <thead>
             <tr>
