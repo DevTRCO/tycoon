@@ -225,8 +225,16 @@ export function createMock(options: MockOptions, emit: (message: HoldemServerMes
       if (closed) return;
       if (message.type === 'start') {
         if (state) return;
-        fillBots(settings.seats - 1);
+        // Like the real table: a friends room plays with whoever its host seated, and nobody plays alone.
+        if (mode !== 'friends') fillBots(settings.seats - 1);
+        else if (seats.length < 2) fillBots(1);
         begin();
+      } else if (message.type === 'addBot' || message.type === 'removeBot') {
+        if (state || mode !== 'friends') return;
+        const bots = seats.length - 1 + (message.type === 'addBot' ? 1 : -1);
+        if (bots < 0 || bots > settings.seats - 1) return;
+        fillBots(bots);
+        sendLobby();
       } else if (message.type === 'action') {
         if (!state) return;
         if (state.hand?.turn === null || state.seats[state.hand?.turn ?? 0]!.id !== you.id) return emit({ type: 'error', code: 'notYourTurn' });

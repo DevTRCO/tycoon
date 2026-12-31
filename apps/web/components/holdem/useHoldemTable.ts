@@ -7,6 +7,7 @@ import {
   holdemSettingsQuery,
   type Emote,
   type HoldemClientMessage,
+  DEFAULT_HOLDEM_SETTINGS,
   type HoldemMode,
   type HoldemServerMessage,
   type HoldemTableSettings,
@@ -123,23 +124,24 @@ export function useHoldemTable(tableId: string, create: HoldemCreate) {
     };
 
     const connectMock = async () => {
-      // The condition is a build-time constant: production bundles drop this branch and the module behind it.
-      if (process.env.NODE_ENV === 'production') return;
-      const { createMock } = await import('./mock');
-      if (disposed) return;
-      const server = createMock(
-        {
-          tableId,
-          mode,
-          settings: settings ?? (await import('@tycoon/protocol')).DEFAULT_HOLDEM_SETTINGS,
-          scene: mockScene || null,
-          you: { id: 'you', name: mockName || 'You', look: mockLook },
-        },
-        (message) => setTimeout(() => handle(message), 0),
-      );
-      sender.current = server.send;
-      close = server.close;
-      setConnection('open');
+      // The condition is a build-time constant: production bundles drop this block and the module behind it.
+      if (process.env.NODE_ENV !== 'production') {
+        const { createMock } = await import('./mock');
+        if (disposed) return;
+        const server = createMock(
+          {
+            tableId,
+            mode,
+            settings: settings ?? DEFAULT_HOLDEM_SETTINGS,
+            scene: mockScene || null,
+            you: { id: 'you', name: mockName || 'You', look: mockLook },
+          },
+          (message) => setTimeout(() => handle(message), 0),
+        );
+        sender.current = server.send;
+        close = server.close;
+        setConnection('open');
+      }
     };
 
     const connect = async () => {

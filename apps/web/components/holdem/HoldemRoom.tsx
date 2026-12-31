@@ -11,7 +11,7 @@ import type { HoldemLobby } from './useHoldemTable';
 const H = en.holdem;
 const RULES = '/regeln?game=holdem';
 
-function Seats({ lobby, searching }: { lobby: HoldemLobby; searching: boolean }) {
+function Seats({ lobby, searching, openHint = en.seatBotHint }: { lobby: HoldemLobby; searching: boolean; openHint?: string }) {
   const free = Math.max(0, lobby.settings.seats - lobby.seats.length);
   return (
     <ol className="f-seats h-room-seats" aria-label={en.seatsLabel}>
@@ -30,7 +30,7 @@ function Seats({ lobby, searching }: { lobby: HoldemLobby; searching: boolean })
         <li key={`free-${i}`} className="free">
           <span className="f-avatar empty" aria-hidden />
           <span className="f-seat-name">{searching ? en.seatSearching : en.seatOpen}</span>
-          <span className="f-seat-hint">{en.seatBotHint}</span>
+          <span className="f-seat-hint">{openHint}</span>
         </li>
       ))}
     </ol>
@@ -153,7 +153,17 @@ export function HoldemRoom({ lobby, send, onLeave }: { lobby: HoldemLobby; send:
               {copied ? en.friendsCopied : en.friendsCopy}
             </button>
           </div>
-          <Seats lobby={lobby} searching={false} />
+          <Seats lobby={lobby} searching={false} openHint={H.roomOpenHint} />
+          {isHost && (
+            <div className="h-room-bots">
+              <button type="button" className="btn ghost" onClick={() => send({ type: 'addBot' })} disabled={free === 0}>
+                {H.roomAddBot}
+              </button>
+              <button type="button" className="btn ghost" onClick={() => send({ type: 'removeBot' })} disabled={!lobby.seats.some((seat) => seat.bot)}>
+                {H.roomRemoveBot}
+              </button>
+            </div>
+          )}
         </>
       }
       side={
@@ -169,8 +179,8 @@ export function HoldemRoom({ lobby, send, onLeave }: { lobby: HoldemLobby; send:
       foot={
         <>
           {isHost ? (
-            <button type="button" className="f-go" onClick={start} disabled={lobby.seats.length + free < HOLDEM_MIN_SEATS}>
-              {free > 0 ? H.roomStartBots(free) : en.startGame}
+            <button type="button" className="f-go" onClick={start}>
+              {lobby.seats.length < HOLDEM_MIN_SEATS ? H.roomStartBots(1) : en.startGame}
             </button>
           ) : (
             <span className="f-free">{en.friendsHostStarts}</span>

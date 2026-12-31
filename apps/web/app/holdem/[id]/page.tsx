@@ -14,12 +14,13 @@ function HoldemRoute() {
   // A bare link is an invite to a friends room; its options come from the table itself.
   const mode: HoldemMode = query.has('mode') ? parseHoldemMode(query.get('mode')) : 'friends';
   const key = query.toString();
-  const settings = useMemo(
-    () => (mode === 'ranked' ? RANKED_HOLDEM_SETTINGS : query.has('mode') ? parseHoldemSettings(query) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, key],
-  );
   const mockOn = DEV && (query.get('mock') === '1' || process.env.NEXT_PUBLIC_HOLDEM_MOCK === '1');
+  const settings = useMemo(
+    // Ranked tables are all alike; only the dev mock lets a link override them.
+    () => (mode === 'ranked' && !mockOn ? RANKED_HOLDEM_SETTINGS : query.has('mode') ? parseHoldemSettings(query) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, key, mockOn],
+  );
   const scene = query.get('scene');
   const mock = useMemo(() => (mockOn ? { scene } : null), [mockOn, scene]);
   return <HoldemTable tableId={id} visibility={mode === 'ranked' ? 'public' : 'private'} mode={mode} settings={settings} mock={mock} />;

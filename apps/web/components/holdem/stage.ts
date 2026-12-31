@@ -332,7 +332,7 @@ export function delayOf(event: GameEvent, d: Display): number {
     case 'blindPosted':
       return HT.blind;
     case 'holeDealt':
-      return Math.min(HT.deal + event.players.length * 2 * HT.dealStagger, HT.award);
+      return HT.deal + (event.players.length + 7) * HT.dealStagger;
     case 'action':
       return HT.action;
     case 'uncalledReturned':

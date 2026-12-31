@@ -48,20 +48,20 @@ const unfocus = (event: MouseEvent<HTMLElement>) => {
 interface Spot {
   x: number;
   y: number;
-  /** Where this seat's bet lies. */
-  bx: number;
-  by: number;
+  /** Where this seat's bet lies: pixels from the middle of the seat, towards the table. */
+  dx: number;
+  dy: number;
   side: 'l' | 'r' | 'm';
 }
 
 const SLOT = {
-  BL: { x: 11.5, y: 77, bx: 31, by: 79, side: 'l' },
-  ML: { x: 11.5, y: 39.5, bx: 31, by: 43, side: 'l' },
-  TL: { x: 11.5, y: 10.5, bx: 11.5, by: 22.5, side: 'l' },
-  T: { x: 50, y: 9.5, bx: 50, by: 21.5, side: 'm' },
-  TR: { x: 88.5, y: 10.5, bx: 88.5, by: 22.5, side: 'r' },
-  MR: { x: 88.5, y: 39.5, bx: 69, by: 43, side: 'r' },
-  BR: { x: 88.5, y: 77, bx: 69, by: 79, side: 'r' },
+  BL: { x: 11.5, y: 77, dx: 76, dy: 12, side: 'l' },
+  ML: { x: 11.5, y: 39.5, dx: 76, dy: 12, side: 'l' },
+  TL: { x: 11.5, y: 10.5, dx: 0, dy: 56, side: 'l' },
+  T: { x: 50, y: 9.5, dx: 0, dy: 56, side: 'm' },
+  TR: { x: 88.5, y: 10.5, dx: 0, dy: 56, side: 'r' },
+  MR: { x: 88.5, y: 39.5, dx: -76, dy: 12, side: 'r' },
+  BR: { x: 88.5, y: 77, dx: -76, dy: 12, side: 'r' },
 } as const satisfies Record<string, Spot>;
 
 /** Clockwise from your left hand. */
@@ -75,15 +75,22 @@ const PHONE: Record<number, (keyof typeof SLOT)[]> = {
   7: ['BL', 'ML', 'TL', 'T', 'TR', 'MR', 'BR'],
 };
 
-/** Your own bet and the place your winnings fly to. */
-const MY_BET = { x: 50, y: 93.5, wx: 50, wy: 90 };
+/** Your own bet lies on the near rim; your winnings fly on to your plate below it. */
+const MY_BET = { x: 50, y: 100, wx: 50, wy: 100, dx: 0, dy: -18, wdx: 0, wdy: -22 };
 const MY_SEAT = { x: 50, y: 108, wx: 50, wy: 108 };
 
-function wide(i: number, n: number): { wx: number; wy: number; wbx: number; wby: number } {
+/** Half the box a wide seat takes plus half a bet: the bet lies just outside of it, on the line to the middle. */
+const WIDE_REACH = { x: 112, y: 76 };
+
+function wide(i: number, n: number): { wx: number; wy: number; wdx: number; wdy: number } {
   const angle = (2 * Math.PI * (i + 1)) / (n + 1);
   const wx = 50 - 42 * Math.sin(angle);
-  const wy = 46 + 36 * Math.cos(angle);
-  return { wx, wy, wbx: wx + (50 - wx) * 0.3, wby: wy + (50 - wy) * 0.38 };
+  const wy = 47 + 35 * Math.cos(angle);
+  // Direction to the middle in rough pixels of a wide felt, cut where it leaves the seat's box.
+  const px = (50 - wx) * 12;
+  const py = (50 - wy) * 4.6;
+  const t = Math.min(WIDE_REACH.x / Math.max(1, Math.abs(px)), WIDE_REACH.y / Math.max(1, Math.abs(py)));
+  return { wx, wy, wdx: Math.round(px * t), wdy: Math.round(py * t) };
 }
 
 function place(i: number, n: number) {
@@ -92,6 +99,8 @@ function place(i: number, n: number) {
 }
 
 const at = (x: number, y: number, wx: number, wy: number) => ({ '--x': x, '--y': y, '--wx': wx.toFixed(2), '--wy': wy.toFixed(2) }) as CSSProperties;
+const betAt = (p: { x: number; y: number; wx: number; wy: number; dx: number; dy: number; wdx: number; wdy: number }) =>
+  ({ ...at(p.x, p.y, p.wx, p.wy), '--dx': p.dx, '--dy': p.dy, '--wdx': p.wdx, '--wdy': p.wdy }) as CSSProperties;
 
 // ---------------------------------------------------------------------------
 // Small parts
@@ -177,7 +186,7 @@ const Pod = memo(function Pod(props: PodProps) {
   const name = info?.name ?? '?';
   const label = lastLabel(seat);
   const marking = winCards.length > 0;
-  const state = `${active ? ' active' : ''}${seat.folded || !seat.inHand ? ' folded' : ''}${seat.allIn && !seat.folded ? ' allin' : ''}${seat.out ? ' out' : ''}${info && (!info.connected || info.away) ? ' off' : ''}${seat.won > 0 ? ' winner' : ''}`;
+  const state = `${active ? ' active' : ''}${seat.folded || !seat.inHand ? ' folded' : ''}${seat.allIn && !seat.folded && !seat.out ? ' allin' : ''}${seat.out ? ' out' : ''}${info && (!info.connected || info.away) ? ' off' : ''}${seat.won > 0 ? ' winner' : ''}`;
   return (
     <div
       className={`h-seat side-${pos.side}${state}`}
@@ -618,14 +627,14 @@ export function HoldemTable(props: { tableId: string; visibility: Visibility; mo
           if (!seat.bet) return null;
           const pos = place(i, others.length);
           return (
-            <span key={seat.id} className="h-bet" style={at(pos.bx, pos.by, pos.wbx, pos.wby)}>
+            <span key={seat.id} className="h-bet" style={betAt(pos)}>
               <ChipIcon />
               {chips(seat.bet)}
             </span>
           );
         })}
         {me.bet > 0 && (
-          <span className="h-bet mine" style={at(MY_BET.x, MY_BET.y, MY_BET.wx, MY_BET.wy)}>
+          <span className="h-bet mine" style={betAt(MY_BET)}>
             <ChipIcon />
             {chips(me.bet)}
           </span>
@@ -680,7 +689,7 @@ export function HoldemTable(props: { tableId: string; visibility: Visibility; mo
       </section>
 
       <section className={`h-me${mine && turnId === you ? ' active' : ''}${me.folded || !me.inHand ? ' folded' : ''}${me.won > 0 ? ' winner' : ''}${me.out ? ' out' : ''}`} data-seat={me.id}>
-        <div className={`h-seat me${mine && turnId === you ? ' active' : ''}${me.folded || !me.inHand ? ' folded' : ''}${me.allIn && !me.folded ? ' allin' : ''}${me.won > 0 ? ' winner' : ''}${me.out ? ' out' : ''}`}>
+        <div className={`h-seat me${mine && turnId === you ? ' active' : ''}${me.folded || !me.inHand ? ' folded' : ''}${me.allIn && !me.folded && !me.out ? ' allin' : ''}${me.won > 0 ? ' winner' : ''}${me.out ? ' out' : ''}`}>
           <div className="h-pic">
             <Art slot={portraitOf({ id: me.id, name: myInfo?.name ?? '', bot: myInfo?.bot ?? false, look: myLook })} size="mini" fill glyph={Array.from((myInfo?.name ?? '?').trim())[0]?.toUpperCase() ?? '?'} />
             {mine && turnId === you && deadline !== null && <Clock deadline={deadline} total={turnSeconds} />}

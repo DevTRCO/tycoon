@@ -6,7 +6,7 @@
 .table.holdem {
   --gold: #f0c45a;
   --bs: .31; --os: .19; --ks: .125; --ms: .5; --pod: 80px; --pic: 46px;
-  --poty: 35; --spoty: 28.5;
+  --poty: 35; --spoty: 25;
   grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 8px;
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
@@ -18,7 +18,7 @@
 .holdem .h-help:hover { background: var(--paper); color: var(--ink); }
 
 .h-felt { position: relative; z-index: 2; min-height: 0; container-type: size; }
-.h-felt > * { --px: var(--x); --py: var(--y); }
+.h-felt > * { --px: var(--x); --py: var(--y); --ox: var(--dx, 0); --oy: var(--dy, 0); }
 .h-oval { position: absolute; inset: 5% 8% 1% 8%; border-radius: 999px; border: 3px solid #0d0b14; outline: 1.5px solid #e8c9788c; outline-offset: -9px; background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 35%, #0d0b148c 100%), var(--felt, none) center / cover, #15222a; box-shadow: 0 0 0 1.5px #e8c97873, 8px 8px 0 #0d0b1499; pointer-events: none; }
 .table[data-felt='table-3'] .h-oval { background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 30%, #3b2c1680 100%), var(--felt, none) center / cover, #d9cfb8; outline-color: #6b55308c; }
 
@@ -83,7 +83,7 @@
 .h-card.lose { filter: brightness(.42); }
 .h-card.empty { width: calc(168px * var(--s)); height: calc(268px * var(--s)); border: 1.5px dashed #f3efe640; border-radius: calc(10px * var(--s)); }
 .h-hole { grid-area: hole; position: relative; display: flex; align-items: flex-start; justify-content: flex-end; min-width: 0; padding-top: 3px; }
-.h-hole .h-card.back { --s: var(--ks); animation: h-deal var(--deal, .41s) cubic-bezier(.2, .8, .3, 1) both; animation-delay: calc((var(--di, 0) + var(--k, 0) * 8) * 44ms); }
+.h-hole .h-card.back { --s: var(--ks); animation: h-deal var(--deal, .41s) cubic-bezier(.2, .8, .3, 1) both; animation-delay: calc((var(--di, 0) + var(--k, 0) * 6) * 44ms); }
 .h-hole .h-card.back + .h-card.back { margin-left: -7px; rotate: 8deg; }
 .h-hole.up { position: absolute; right: -2px; top: -4px; z-index: 2; gap: 2px; padding: 0; }
 .h-hole.up .h-card { --s: var(--os); animation: h-flip .3s both; }
@@ -97,8 +97,8 @@
 }
 
 /* Chips in front of a seat; they slide into the pot when the betting round is over. */
-.h-bet { position: absolute; left: calc(var(--px) * 1%); top: calc(var(--py) * 1%); translate: -50% -50%; z-index: 3; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; background: #0d0b14eb; color: var(--paper); border-radius: 999px; outline: 1.5px solid #f3efe680; outline-offset: -1.5px; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: translate var(--collect, .47s) cubic-bezier(.5, 0, .8, .4), opacity .2s calc(var(--collect, .47s) - .2s); animation: pop .2s cubic-bezier(.2, 1.6, .4, 1) both; }
-.holdem.collecting .h-bet { translate: calc(-50% + (50 - var(--px)) * 1cqw) calc(-50% + (var(--poty) - var(--py)) * 1cqh); opacity: 0; }
+.h-bet { position: absolute; left: calc(var(--px) * 1% + var(--ox) * 1px); top: calc(var(--py) * 1% + var(--oy) * 1px); translate: -50% -50%; z-index: 3; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; background: #0d0b14eb; color: var(--paper); border-radius: 999px; outline: 1.5px solid #f3efe680; outline-offset: -1.5px; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: translate var(--collect, .47s) cubic-bezier(.5, 0, .8, .4), opacity .2s calc(var(--collect, .47s) - .2s); animation: pop .2s cubic-bezier(.2, 1.6, .4, 1) both; }
+.holdem.collecting .h-bet { translate: calc(-50% + (50 - var(--px)) * 1cqw - var(--ox) * 1px) calc(-50% + (var(--poty) - var(--py)) * 1cqh - var(--oy) * 1px); opacity: 0; }
 .h-chip-ic { width: 16px; height: 16px; flex: none; }
 .h-chip-ic circle { fill: var(--red); stroke: var(--paper); stroke-width: 1.6; }
 .h-chip-ic path { stroke: var(--paper); stroke-width: 2.4; fill: none; }
@@ -115,7 +115,7 @@
 .h-board .h-card:not(.empty) { animation: h-flip var(--reveal, .41s) cubic-bezier(.2, .8, .3, 1) both; }
 .h-board .h-card:nth-child(2):not(.empty) { animation-delay: 132ms; }
 .h-board .h-card:nth-child(3):not(.empty) { animation-delay: 264ms; }
-.h-spot { position: absolute; left: 50%; top: calc(var(--spoty) * 1%); translate: -50% -50%; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 1px; max-width: 94cqw; padding: 4px 16px 5px; background: var(--ink); color: var(--paper); border: 2px solid var(--paper); box-shadow: 5px 5px 0 var(--red); text-align: center; rotate: -1.5deg; pointer-events: none; animation: pop .26s cubic-bezier(.2, 1.5, .4, 1) both; }
+.h-spot { position: absolute; left: 50%; top: calc(var(--spoty) * 1%); translate: -50% -50%; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 1px; max-width: 94cqw; padding: 4px 16px 5px; background: var(--ink); color: var(--paper); border: 2px solid var(--paper); box-shadow: 5px 5px 0 var(--red); text-align: center; pointer-events: none; animation: pop .26s cubic-bezier(.2, 1.5, .4, 1) both; }
 .h-spot b { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .03em; font-size: 20px; line-height: 23px; white-space: nowrap; }
 .h-spot span { font-size: 13px; line-height: 16px; }
 .h-spot.mine { background: var(--gold); color: var(--ink); border-color: var(--ink); box-shadow: 5px 5px 0 var(--ink); }
@@ -237,6 +237,10 @@
   .f-hands { grid-template-columns: minmax(0, 1fr); }
   .f-hands .f-hand-cards b { width: 26px; height: 40px; font-size: 14px; }
 }
+/* The open sizer takes room from the felt: board and own cards give some back so the seats stay clear. */
+@media (max-width: 760px) {
+  .table.holdem.sizing { --bs: .27; --ms: .4; }
+}
 /* Short phones: everything a size smaller so eight seats still stand clear of the board. */
 @media (max-width: 760px) and (max-height: 760px) {
   .table.holdem { --bs: .27; --os: .17; --ks: .11; --ms: .42; --pod: 74px; --pic: 38px; gap: 6px; }
@@ -249,10 +253,18 @@
   .table.holdem { --bs: .23; --os: .15; --ms: .36; --pic: 32px; }
   .h-me .h-seat.me { --pic: 36px; }
 }
+/* A short phone with the sizer open: your cards shrink to a strip and the sizer packs tight, the felt keeps its room. */
+@media (max-width: 760px) and (max-height: 700px) {
+  .table.holdem.sizing { --bs: .2; --ms: .22; --pic: 30px; gap: 4px; }
+  .table.holdem.sizing .h-next { display: none; }
+  .table.holdem.sizing .h-me .h-tools { flex-direction: row; }
+  .table.holdem.sizing .h-sizer { padding: 6px; gap: 6px; }
+  .table.holdem.sizing .h-quick button, .table.holdem.sizing .h-slide button { min-height: 44px; height: 44px; }
+}
 /* Wide screens: the table lies across, seats stand on an ellipse around it. */
 @media (min-width: 761px) {
-  .table.holdem { --bs: .5; --os: .26; --ks: .19; --ms: .6; --pod: 132px; --pic: 62px; --poty: 73; --spoty: 27; gap: 10px; }
-  .h-felt > * { --px: var(--wx); --py: var(--wy); }
+  .table.holdem { --bs: .5; --os: .26; --ks: .19; --ms: .6; --pod: 132px; --pic: 62px; --poty: 73; --spoty: 87; gap: 10px; }
+  .h-felt > * { --px: var(--wx); --py: var(--wy); --ox: var(--wdx, 0); --oy: var(--wdy, 0); }
   .h-oval { inset: 7% 9% 3% 9%; }
   .h-board { top: 50%; }
   .h-name { font-size: 13px; line-height: 16px; }
@@ -274,13 +286,20 @@
   .h-spot b { font-size: 26px; line-height: 30px; }
   .h-spot span { font-size: 15px; line-height: 19px; }
   .h-award { font-size: 18px; line-height: 24px; }
-  .h-me { width: min(600px, 100%); margin: 0 auto; }
+  .h-me { width: min(740px, 100%); margin: 0 auto; }
   .h-me .h-seat.me { --pod: 150px; --pic: 72px; }
   .h-me .h-seat.me .h-name { font-size: 14px; line-height: 17px; }
   .h-me .h-seat.me .h-stack { font-size: 24px; line-height: 25px; }
   .h-me .h-tools { flex-direction: row; }
   .h-hand-name { font-size: 15px; line-height: 20px; }
   .h-bar .btn { font-size: 18px; }
+}
+/* With room beside the action bar the sizer stands next to it, and the felt keeps its size. */
+@media (min-width: 1240px) {
+  .h-actions, .h-me { width: 560px; }
+  .h-me .h-tools { flex-direction: column; }
+  .h-sizer .h-quick button { font-size: 12px; letter-spacing: 0; }
+  .h-sizer { position: absolute; left: calc(100% + 18px); bottom: 0; width: min(320px, calc(50vw - 280px - 34px)); transform-origin: 0 100%; }
 }
 @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
   .h-keys { display: block; }
@@ -309,3 +328,6 @@
   .h-say { animation: say-still 2.5s steps(1, end) both; }
   .h-award { animation: say-still .9s steps(1, end) both; }
 }
+
+.h-room-bots { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.h-room-bots .btn { min-height: 44px; }
