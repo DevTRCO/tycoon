@@ -399,12 +399,14 @@ export function Banner(props: {
   art?: ArtSlot;
   /** Leading figure instead of art. */
   figure?: ReactNode;
+  /** Drawn icon that fills the art cell. */
+  icon?: ReactNode;
   /** Set for a choice among options (toggle button); leave undefined for a plain action. */
   checked?: boolean;
   disabled?: boolean;
   onClick?: () => void;
 }) {
-  const { name, sub, facts, tag, art, figure, checked, disabled, onClick } = props;
+  const { name, sub, facts, tag, art, figure, icon, checked, disabled, onClick } = props;
   return (
     <button
       type="button"
@@ -413,7 +415,9 @@ export function Banner(props: {
       disabled={disabled}
       onClick={onClick}
     >
-      <span className="f-b-art">{art ? <Art slot={art} size="tile" fill /> : <span className="f-b-fig">{figure}</span>}</span>
+      <span className="f-b-art">
+        {icon ? <span className="f-b-icon">{icon}</span> : art ? <Art slot={art} size="tile" fill /> : <span className="f-b-fig">{figure}</span>}
+      </span>
       <span className="f-b-text">
         <span className="f-b-name">{name}</span>
         {sub && <span className="f-b-sub">{sub}</span>}

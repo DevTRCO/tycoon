@@ -55,7 +55,7 @@ html { touch-action: manipulation; }
 /* The room behind the table: the scene of the mode, dimmed by opacity and a dark wash (no blur filter: too dear
    on phones). It lies on its own layer under everything and arrives after the table is playable. */
 .room { position: absolute; z-index: -3; inset: 0; overflow: hidden; pointer-events: none; }
-.room img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 50%; opacity: 0; transition: opacity .7s; will-change: opacity; }
+.room img { filter: blur(4px) saturate(1.05); scale: 1.06; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 30% 50%; opacity: 0; transition: opacity .7s; will-change: opacity; }
 .room.on img { opacity: var(--room, .62); }
 .room::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0d0b14e0 0, #0d0b148c 26%, #0d0b1466 58%, #0d0b14d1 100%); }
 /* At the table the slanted plane is a dark pane with a red edge instead of a flat red field: the felt and the
@@ -1048,7 +1048,12 @@ input { font: inherit; font-size: 17px; padding: 10px 12px; background: var(--pa
 .frame.v-doc { grid-template-areas: 'utils hud' 'head head' 'main main' 'nav foot'; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .f-back { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--ink); pointer-events: none; }
 .f-scene { position: absolute; inset: -2.5%; transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -9px), 0); transition: transform .6s cubic-bezier(.2, .8, .3, 1); animation: fade .5s both; }
-.f-scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #0d0b14b3, transparent 34%), linear-gradient(0deg, #0d0b14d9, transparent 36%); }
+/* The scene is a backdrop: soft focus, a slow drift and darker edges keep it behind the content. */
+.f-scene .pic, .f-scene img { filter: blur(3px) saturate(1.1) brightness(.92); }
+.f-scene > * { animation: scene-drift 26s ease-in-out infinite alternate; transform-origin: 40% 45%; }
+@keyframes scene-drift { from { transform: scale(1.06); } to { transform: scale(1.14) translate3d(-1.5%, -1%, 0); } }
+.f-scene::before { content: ''; position: absolute; z-index: 1; inset: 0; background: radial-gradient(ellipse 85% 75% at 45% 40%, transparent 35%, #0d0b14a6 100%), radial-gradient(#f3efe614 1.2px, transparent 1.5px) 0 0 / 9px 9px; }
+.f-scene::after { z-index: 1;  content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #0d0b14b3, transparent 34%), linear-gradient(0deg, #0d0b14d9, transparent 36%); }
 .f-plane { position: absolute; }
 .f-plane.red { inset: -25% -30% -25% 65%; background: var(--red); box-shadow: -12px 0 0 var(--ink), -15px 0 0 var(--paper); transform: skewX(-18deg) translate3d(calc(var(--px, 0) * 9px), 0, 0); transition: transform .6s cubic-bezier(.2, .8, .3, 1); animation: plane-red .42s cubic-bezier(.2, .9, .2, 1) both; }
 .f-plane.red::after { content: ''; position: absolute; inset: 0; background: radial-gradient(#0d0b1438 1.6px, transparent 1.9px) 0 0 / 12px 12px; -webkit-mask-image: linear-gradient(100deg, #000, transparent 62%); mask-image: linear-gradient(100deg, #000, transparent 62%); }
@@ -1601,3 +1606,34 @@ a.f-tile { text-decoration: none; }
   .f-scene { transform: none; }
   .frame.out .f-head, .frame.out .f-main, .frame.out .f-side, .frame.out .f-foot { opacity: 1; translate: none; transition: none; }
 }
+
+/* Mode icons: line drawings that draw themselves in and then idle. */
+.f-b-icon { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(#f3efe61f 1.3px, transparent 1.6px) 0 0 / 10px 10px, var(--ink); }
+.mi { width: min(86%, 104px); height: auto; overflow: visible; }
+.mi-disc { fill: var(--red); transform-origin: 48px 48px; animation: mi-pop .45s cubic-bezier(.2, 1.5, .4, 1) both, mi-breathe 3.6s ease-in-out .5s infinite; }
+.mi-line { fill: none; stroke: var(--paper); stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+.mi-fill { fill: var(--ink); }
+.mi-hot { stroke: var(--ink); }
+.mi-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: mi-draw .7s .15s cubic-bezier(.6, 0, .2, 1) forwards; }
+.mi-dot { fill: var(--paper); transform-box: fill-box; transform-origin: center; animation: mi-pop .3s .7s both, mi-blink 2.4s ease-in-out 1.2s infinite; }
+.mi-d2 { animation-delay: .8s, 1.6s; }
+.mi-d3 { animation-delay: .9s, 2s; }
+.mi-spark { fill: var(--ink); transform-box: fill-box; transform-origin: center; animation: mi-spark 2.8s ease-in-out 1s infinite both; }
+.mi-pip { fill: var(--red); }
+.mi-card { transform-origin: 48px 78px; animation: mi-fan 3.2s cubic-bezier(.5, 0, .2, 1) .2s infinite alternate both; }
+.mi-c1 { --a: -24deg; }
+.mi-c2 { --a: 0deg; animation-name: mi-lift; }
+.mi-c3 { --a: 24deg; }
+.mi-ring { transform-box: fill-box; transform-origin: center; animation: mi-link 2.6s ease-in-out infinite alternate both; }
+.mi-r1 { --x: -5px; }
+.mi-r2 { --x: 5px; }
+.f-banner:hover .mi-disc, .f-banner:focus-visible .mi-disc { animation-duration: .45s, 1.2s; }
+@keyframes mi-pop { from { scale: 0; } }
+@keyframes mi-breathe { 50% { scale: 1.07; } }
+@keyframes mi-draw { to { stroke-dashoffset: 0; } }
+@keyframes mi-blink { 50% { scale: 1.45; } }
+@keyframes mi-spark { 0%, 60%, 100% { scale: .6; rotate: 0deg; opacity: .5; } 30% { scale: 1.15; rotate: 90deg; opacity: 1; } }
+@keyframes mi-fan { from { rotate: 0deg; } 55%, to { rotate: var(--a); } }
+@keyframes mi-lift { from { translate: 0 0; } 55%, to { translate: 0 -5px; } }
+@keyframes mi-link { from { translate: var(--x) 0; } to { translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .f-scene > *, .mi * { animation: none !important; } .mi-draw { stroke-dashoffset: 0; } }

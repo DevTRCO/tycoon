@@ -11,6 +11,7 @@ import { RankBadge, Stars } from '../components/parts';
 import { activeTable, forgetActiveTable } from '../components/useTable';
 import { chips, en, tierName } from '../components/strings';
 import { HTTP_SERVER } from '../lib/config';
+import { ModeIcon } from '../components/ModeIcon';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const roomCode = () =>
@@ -173,7 +174,7 @@ function Start() {
     side = (
       <Stack>
         {MODE_ORDER.map((m) => (
-          <Banner key={m} name={MODE_INFO[m].title} sub={MODE_INFO[m].sub} tag={MODE_INFO[m].tag} art={MODE_INFO[m].art} onClick={() => go(`/?modus=${m}`)} />
+          <Banner key={m} name={MODE_INFO[m].title} sub={MODE_INFO[m].sub} tag={MODE_INFO[m].tag} icon={<ModeIcon mode={m} />} onClick={() => go(`/?modus=${m}`)} />
         ))}
       </Stack>
     );
