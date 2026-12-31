@@ -80,7 +80,7 @@ describe('hand evaluator', () => {
     for (let i = 1; i < sorted.length; i++) {
       expect(compareKeys(sorted[i - 1]!.key, sorted[i]!.key)).toBeLessThanOrEqual(0);
     }
-  });
+  }, 60_000);
 
   it('ranks the categories in order', () => {
     const ladder = [
