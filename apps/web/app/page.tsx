@@ -2,12 +2,28 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { MODES, NAME_MAX_LENGTH, TABLE_ID_PATTERN, tierFor, type Mode, type Rounds } from '@tycoon/protocol';
+import {
+  DEFAULT_HOLDEM_SETTINGS,
+  HOLDEM_HANDS_PER_LEVEL_OPTIONS,
+  HOLDEM_MAX_SEATS,
+  HOLDEM_STACK_OPTIONS,
+  MODES,
+  NAME_MAX_LENGTH,
+  RANKED_HOLDEM_SETTINGS,
+  START_RATING,
+  TABLE_ID_PATTERN,
+  holdemSettingsQuery,
+  tierFor,
+  type HoldemTableSettings,
+  type Mode,
+  type Rounds,
+} from '@tycoon/protocol';
 import { ratingOf, useAccount } from '../components/account';
 import type { ArtSlot } from '../components/art-slots';
 import { CharacterField, FIRST_CHARACTER } from '../components/Character';
 import { Banner, Frame, Hud, Stack, Toggle, useGo } from '../components/Frame';
 import { RankBadge, Stars } from '../components/parts';
+import { activeHoldem, forgetActiveHoldem } from '../components/holdem/useHoldemTable';
 import { activeTable, forgetActiveTable } from '../components/useTable';
 import { chips, en, tierName } from '../components/strings';
 import { HTTP_SERVER } from '../lib/config';
@@ -44,6 +60,35 @@ const MODE_INFO: Record<Mode, { title: string; strap: string; sub: string; tag: 
 };
 const MODE_ORDER: Mode[] = ['ranked', 'solo', 'friends'];
 
+const H = en.holdem;
+type Game = 'tycoon' | 'holdem';
+const GAMES: { value: Game; label: string }[] = [
+  { value: 'tycoon', label: H.gameTycoon },
+  { value: 'holdem', label: H.gameHoldem },
+];
+const HOLDEM_INFO: Record<Mode, { strap: string; sub: string }> = {
+  ranked: { strap: H.rankedStrap, sub: H.rankedSub },
+  solo: { strap: H.soloStrap, sub: H.soloSub },
+  friends: { strap: H.friendsStrap, sub: H.friendsSub },
+};
+const STACK_CHOICES = HOLDEM_STACK_OPTIONS.map((value) => ({ value, label: chips(value) }));
+const LEVEL_CHOICES = HOLDEM_HANDS_PER_LEVEL_OPTIONS.map((value) => ({ value, label: String(value) }));
+const OPPONENT_CHOICES = Array.from({ length: HOLDEM_MAX_SEATS - 1 }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
+const SEAT_CHOICES = Array.from({ length: HOLDEM_MAX_SEATS - 1 }, (_, i) => ({ value: i + 2, label: String(i + 2) }));
+
+/** Address of a Hold'em table with the options it is created with. */
+const holdemLink = (id: string, mode: Mode, settings: HoldemTableSettings) => `/holdem/${id}?${new URLSearchParams({ mode, ...holdemSettingsQuery(settings) })}`;
+
+/** A labelled row of choices on the red plane. */
+function Option<T extends string | number>(props: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; wide?: boolean }) {
+  return (
+    <div className={`f-option${props.wide ? ' wide' : ''}`}>
+      <span className="f-label">{props.label}</span>
+      <Toggle label={props.label} value={props.value} options={props.options} onChange={props.onChange} />
+    </div>
+  );
+}
+
 const ROUND_CHOICES: { value: Rounds; label: string }[] = [
   { value: 1, label: en.roundsCount(1) },
   { value: 3, label: en.roundsCount(3) },
@@ -54,9 +99,14 @@ const ROUND_CHOICES: { value: Rounds; label: string }[] = [
  * reading the query keeps a component out of the prerendered HTML, and this way that is just this reader,
  * while the screen itself (title, scene, navigation, loading state) is in the HTML of the first response.
  */
-function ModeParam({ onChange }: { onChange: (wanted: string | null) => void }) {
-  const wanted = useSearchParams().get('modus');
-  useLayoutEffect(() => onChange(wanted), [wanted, onChange]);
+function ModeParam({ onChange, onGame }: { onChange: (wanted: string | null) => void; onGame: (game: Game) => void }) {
+  const query = useSearchParams();
+  const wanted = query.get('modus');
+  const game: Game = query.get('game') === 'holdem' ? 'holdem' : 'tycoon';
+  useLayoutEffect(() => {
+    onGame(game);
+    onChange(wanted);
+  }, [wanted, game, onChange, onGame]);
   return null;
 }
 
@@ -64,12 +114,16 @@ function Start() {
   const router = useRouter();
   /** undefined until the query has been read on the client. */
   const [wanted, setWanted] = useState<string | null | undefined>(undefined);
+  const [game, setGame] = useState<Game>('tycoon');
+  const holdem = game === 'holdem';
+  const base = holdem ? '/?game=holdem' : '/';
+  const modeLink = (m: Mode) => (holdem ? `/?game=holdem&modus=${m}` : `/?modus=${m}`);
   const acc = useAccount();
   const { note, setNote } = acc;
   // Until the query is known the screen stays in its loading state, whatever the account says.
   const account = wanted === undefined ? undefined : acc.account;
   const mode = account && (MODES as readonly string[]).includes(wanted ?? '') ? (wanted as Mode) : null;
-  const screen = account === undefined ? 'loading' : account === null ? 'name' : (mode ?? 'start');
+  const screen = account === undefined ? 'loading' : account === null ? 'name' : `${holdem ? 'holdem-' : ''}${mode ?? 'start'}`;
   const { out, go } = useGo(screen);
 
   const [name, setName] = useState('');
@@ -78,7 +132,15 @@ function Start() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [resume, setResume] = useState<string | null>(null);
-  useEffect(() => setResume(activeTable()), []);
+  const [resumeHoldem, setResumeHoldem] = useState<string | null>(null);
+  const [opponents, setOpponents] = useState(DEFAULT_HOLDEM_SETTINGS.seats - 1);
+  const [seats, setSeats] = useState(DEFAULT_HOLDEM_SETTINGS.seats);
+  const [stack, setStack] = useState<number>(DEFAULT_HOLDEM_SETTINGS.startingStack);
+  const [perLevel, setPerLevel] = useState<number>(DEFAULT_HOLDEM_SETTINGS.handsPerLevel);
+  useEffect(() => {
+    setResume(activeTable());
+    setResumeHoldem(activeHoldem());
+  }, []);
   useEffect(() => setBusy(false), [screen]);
 
   async function submitName(event: FormEvent) {
@@ -102,8 +164,36 @@ function Start() {
     event.preventDefault();
     const id = code.trim().toUpperCase();
     if (!TABLE_ID_PATTERN.test(id)) return setNote(en.noteBadCode);
-    go(`/tisch/${id}`);
+    go(holdem ? `/holdem/${id}` : `/tisch/${id}`);
   }
+
+  async function searchHoldem() {
+    setBusy(true);
+    try {
+      const response = await fetch(`${HTTP_SERVER}/holdem/quick`);
+      const { tableId } = (await response.json()) as { tableId: string };
+      if (!tableId) throw new Error('no table');
+      go(`/holdem/${tableId}?mode=ranked`);
+    } catch {
+      setBusy(false);
+      setNote(H.quickFailed);
+    }
+  }
+
+  const holdemSettings = (count: number): HoldemTableSettings => ({ ...DEFAULT_HOLDEM_SETTINGS, seats: count, startingStack: stack, handsPerLevel: perLevel });
+  /** The Hold'em rating, where the account already carries one. */
+  const holdemRating = (account as { holdemRating?: number } | null | undefined)?.holdemRating ?? START_RATING;
+  const resumeId = holdem ? resumeHoldem : resume;
+  const resumeHref = holdem ? `/holdem/${resumeHoldem}` : `/tisch/${resume}`;
+  const gameSwitch = (
+    <div className="f-toggle f-game" role="group" aria-label={H.gameLabel}>
+      {GAMES.map((option) => (
+        <button key={option.value} type="button" aria-pressed={game === option.value} onClick={() => game !== option.value && go(option.value === 'holdem' ? '/?game=holdem' : '/')}>
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
 
   const info = mode ? MODE_INFO[mode] : null;
 
@@ -114,19 +204,24 @@ function Start() {
           {note}
         </p>
       )}
-      {account && resume && (
+      {account && resumeId && (
         <div className="f-resume">
           <span>{en.resumeText}</span>
           <span className="f-resume-actions">
-            <button type="button" className="btn primary" onClick={() => router.push(`/tisch/${resume}`)}>
+            <button type="button" className="btn primary" onClick={() => router.push(resumeHref)}>
               {en.resumeBack}
             </button>
             <button
               type="button"
               className="btn ghost"
               onClick={() => {
-                forgetActiveTable();
-                setResume(null);
+                if (holdem) {
+                  forgetActiveHoldem();
+                  setResumeHoldem(null);
+                } else {
+                  forgetActiveTable();
+                  setResume(null);
+                }
               }}
             >
               {en.resumeHide}
@@ -171,13 +266,85 @@ function Start() {
     );
   } else if (!mode) {
     side = (
-      <Stack>
-        {MODE_ORDER.map((m) => (
-          <Banner key={m} name={MODE_INFO[m].title} sub={MODE_INFO[m].sub} tag={MODE_INFO[m].tag} art={MODE_INFO[m].art} onClick={() => go(`/?modus=${m}`)} />
-        ))}
-      </Stack>
+      <>
+        {gameSwitch}
+        <Stack>
+          {MODE_ORDER.map((m) => (
+            <Banner key={m} name={MODE_INFO[m].title} sub={holdem ? HOLDEM_INFO[m].sub : MODE_INFO[m].sub} tag={MODE_INFO[m].tag} art={MODE_INFO[m].art} onClick={() => go(modeLink(m))} />
+          ))}
+        </Stack>
+      </>
     );
     foot = null;
+  } else if (holdem && mode === 'ranked') {
+    side = (
+      <>
+        <div className="f-match">
+          <p className="f-match-tier">{chips(holdemRating)}</p>
+          <p className="f-match-points">{H.ratingLabel}</p>
+        </div>
+        <p className="f-fixed">
+          <b>{H.seatsCount(RANKED_HOLDEM_SETTINGS.seats)}</b> {H.stackValue(chips(RANKED_HOLDEM_SETTINGS.startingStack))}
+        </p>
+        <p className="f-fine on-red">
+          {H.ratedNote} {H.freeChips}
+        </p>
+      </>
+    );
+    foot = (
+      <>
+        <button type="button" className="f-go" onClick={searchHoldem} disabled={busy}>
+          {en.findGame}
+        </button>
+        <button type="button" className="f-alt" onClick={() => go(base)}>
+          {en.back}
+        </button>
+      </>
+    );
+  } else if (holdem && mode === 'solo') {
+    side = (
+      <>
+        <Option wide label={H.opponents} value={opponents} options={OPPONENT_CHOICES} onChange={setOpponents} />
+        <Option label={H.stackLabel} value={stack} options={STACK_CHOICES} onChange={setStack} />
+        <p className="f-fine on-red">
+          {H.fairBots} {H.freeChips}
+        </p>
+      </>
+    );
+    foot = (
+      <>
+        <button type="button" className="f-go" onClick={() => go(holdemLink(roomCode(), 'solo', holdemSettings(opponents + 1)))}>
+          {en.startGame}
+        </button>
+        <button type="button" className="f-alt" onClick={() => go(base)}>
+          {en.back}
+        </button>
+      </>
+    );
+  } else if (holdem) {
+    side = (
+      <>
+        <Option wide label={H.seatsLabel} value={seats} options={SEAT_CHOICES} onChange={setSeats} />
+        <Option label={H.stackLabel} value={stack} options={STACK_CHOICES} onChange={setStack} />
+        <Option label={H.levelLabel} value={perLevel} options={LEVEL_CHOICES} onChange={setPerLevel} />
+      </>
+    );
+    foot = (
+      <>
+        <button type="button" className="f-go" onClick={() => go(holdemLink(roomCode(), 'friends', holdemSettings(seats)))}>
+          {en.openRoom}
+        </button>
+        <form className="f-join" onSubmit={joinRoom}>
+          <label className="sr-only" htmlFor="code">
+            {en.roomCode}
+          </label>
+          <input id="code" className="f-input" value={code} placeholder={en.roomCode} maxLength={32} autoCapitalize="characters" autoComplete="off" onChange={(e) => setCode(e.target.value)} />
+          <button className="btn ghost" type="submit">
+            {en.joinRoom}
+          </button>
+        </form>
+      </>
+    );
   } else if (mode === 'ranked') {
     side = (
       <>
@@ -245,15 +412,16 @@ function Start() {
   return (
     <>
       <Suspense fallback={null}>
-        <ModeParam onChange={setWanted} />
+        <ModeParam onChange={setWanted} onGame={setGame} />
       </Suspense>
       <Frame
         screen={screen}
-        headKey={mode ?? 'home'}
-        title={info?.title ?? en.appName}
-        strap={info?.strap ?? en.startStrap}
+        headKey={`${game}-${mode ?? 'home'}`}
+        title={info?.title ?? (holdem ? H.name : en.appName)}
+        strap={holdem ? (mode ? HOLDEM_INFO[mode].strap : H.startStrap) : (info?.strap ?? en.startStrap)}
         scene={info?.scene ?? 'hero-start'}
-        back={mode ? '/' : undefined}
+        back={mode ? base : undefined}
+        helpHref={holdem ? '/regeln?game=holdem' : undefined}
         nav={go}
         out={out}
         hud={<Hud acc={acc} />}

@@ -12,6 +12,7 @@
   "dependencies": {
     "@tycoon/db": "*",
     "@tycoon/engine": "*",
+    "@tycoon/holdem": "*",
     "@tycoon/protocol": "*",
     "next": "^15.0.0",
     "react": "^19.0.0",

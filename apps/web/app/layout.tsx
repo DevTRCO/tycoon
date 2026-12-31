@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { en } from '../components/strings';
 import './globals.css';
+import './holdem.css';
 
 export const metadata: Metadata = {
   title: en.appName,
