@@ -12,7 +12,7 @@ import {
   shuffle,
   sortHand,
   strength,
-  chooseBotAction,
+  chooseFairAction,
   createMatch,
   legalPlays,
   standings,
@@ -265,7 +265,7 @@ describe('finishing a round', () => {
   });
 
   it('keeps deckCounts - seen equal to the cards in hands through a whole match with bankruptcies', () => {
-    let state = createMatch({ players: ['a', 'b', 'c', 'd'] }, seeded(7));
+    let state = createMatch({ players: ['a', 'b', 'c', 'd'] }, seeded(1));
     let bankruptcies = 0;
     for (let step = 0; step < 5000 && state.phase !== 'matchEnd'; step++) {
       if (state.phase === 'roundEnd') {
@@ -275,7 +275,7 @@ describe('finishing a round', () => {
         continue;
       }
       const actor = state.phase === 'play' ? state.turn! : state.pendingGives[0]!.from;
-      const result = applyAction(state, chooseBotAction(state, actor)!);
+      const result = applyAction(state, chooseFairAction(state, actor)!);
       if (!result.ok) throw new Error(result.error);
       if (result.events.some((e) => e.type === 'bankrupt')) bankruptcies += 1;
       state = result.state;
@@ -356,9 +356,9 @@ describe('card exchange', () => {
     expect(err(state, { type: 'give', player: 'a', cardIds: [state.hands.a![0]!.id] })).toBe(
       'wrongCount',
     );
-    state = ok(state, chooseBotAction(state, 'a')!).state;
+    state = ok(state, chooseFairAction(state, 'a')!).state;
     expect(state.phase).toBe('exchange');
-    state = ok(state, chooseBotAction(state, 'b')!).state;
+    state = ok(state, chooseFairAction(state, 'b')!).state;
     expect(state.phase).toBe('play');
     expect(state.turn).toBe('d');
     const sizes = state.players.map((p) => state.hands[p]!.length).sort();
@@ -556,7 +556,7 @@ describe('the Wheel', () => {
       }
       while (state.phase === 'exchange') {
         const giver = state.pendingGives[0]!.from;
-        state = ok(state, chooseBotAction(state, giver, seed % 2 ? 'hard' : 'normal')!).state;
+        state = ok(state, chooseFairAction(state, giver)!).state;
       }
       expect(holders(state)).toEqual(holders(plain.state));
     }
@@ -635,7 +635,7 @@ describe('without Wheels', () => {
         continue;
       }
       const actor = state.phase === 'exchange' ? state.pendingGives[0]!.from : state.turn!;
-      state = ok(state, chooseBotAction(state, actor, 'hard')!).state;
+      state = ok(state, chooseFairAction(state, actor)!).state;
     }
     expect(state.history).toHaveLength(3);
     expect('wheels' in state.rules).toBe(false);
@@ -716,7 +716,7 @@ describe('full matches with bots', () => {
         }
         const actor =
           state.phase === 'exchange' ? state.pendingGives[0]!.from : (state.turn as string);
-        const action = chooseBotAction(state, actor);
+        const action = chooseFairAction(state, actor);
         if (!action) throw new Error(`Bot had no action in phase ${state.phase}`);
         state = ok(state, action).state;
 

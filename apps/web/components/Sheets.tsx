@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { WHEEL_RANK, wheelCount, type PlayerId, type Title } from '@tycoon/engine';
-import type { BotLevel, Mode } from '@tycoon/protocol';
+import type { Mode } from '@tycoon/protocol';
 import { setLabel } from './hints';
 import { en } from './strings';
 import type { LogEntry } from './useStage';
@@ -12,7 +12,6 @@ const SUIT_GLYPH = { S: '♠', H: '♥', D: '♦', C: '♣' } as const;
 const RANK_SHORT: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2' };
 
 const MODE_LABEL: Record<Mode, string> = { ranked: en.modeRanked, friends: en.modeFriends, solo: en.modeSolo };
-const LEVEL_LABEL: Record<BotLevel, string> = { easy: en.levelEasy, normal: en.levelNormal, hard: en.levelHard };
 
 function Close({ onClose, label }: { onClose: () => void; label: string }) {
   return (

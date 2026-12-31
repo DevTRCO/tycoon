@@ -15,7 +15,8 @@ export type Visibility = 'public' | 'private';
 export type Mode = 'ranked' | 'friends' | 'solo';
 export const MODES = ['ranked', 'friends', 'solo'] as const satisfies readonly Mode[];
 export type { BotLevel };
-export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const satisfies readonly BotLevel[];
+/** The computer players have one strength. The field stays in the messages for older clients and the solo records. */
+export const BOT_LEVELS = ['ultra'] as const satisfies readonly BotLevel[];
 /** Rounds per match a host may choose. */
 export const ROUND_OPTIONS = [1, 3] as const;
 export type Rounds = (typeof ROUND_OPTIONS)[number];
@@ -24,8 +25,9 @@ export function parseMode(value: unknown): Mode {
   return (MODES as readonly unknown[]).includes(value) ? (value as Mode) : 'friends';
 }
 
-export function parseLevel(value: unknown): BotLevel {
-  return (BOT_LEVELS as readonly unknown[]).includes(value) ? (value as BotLevel) : 'normal';
+/** Whatever an old link or a stored table says (easy, normal, hard): the bots play at their one strength. */
+export function parseLevel(_value?: unknown): BotLevel {
+  return 'ultra';
 }
 
 export function parseRounds(value: unknown): Rounds {
@@ -109,7 +111,7 @@ interface TableInfo {
   mode: Mode;
   /** Rounds per match. */
   rounds: Rounds;
-  /** Strength of the bots that fill free seats. */
+  /** Always 'ultra': the bots that fill free seats see all cards and play as a team. */
   level: BotLevel;
   hostId: PlayerId;
   seats: Seat[];

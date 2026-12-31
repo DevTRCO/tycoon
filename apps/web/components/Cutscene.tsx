@@ -59,7 +59,7 @@ export interface CutPlayer {
   you: boolean;
   /** Art slot of the portrait a human has equipped. */
   portrait?: ArtSlot;
-  /** Small label under the name: tier, title, bot level. */
+  /** Small label under the name: tier, title, bot. */
   tag?: string;
   /** Second label, e.g. the points of the round. */
   note?: string;
@@ -390,7 +390,6 @@ export const TITLE_LABEL: Record<Title, string> = {
   beggar: en.titleBeggar,
 };
 const TITLE_ORDER: Title[] = ['tycoon', 'rich', 'commoner', 'poor', 'beggar'];
-const LEVEL_LABEL = { easy: en.levelEasy, normal: en.levelNormal, hard: en.levelHard } as const;
 const MODE_LABEL = { ranked: en.modeRanked, friends: en.modeFriends, solo: en.modeSolo } as const;
 
 /** Extra knowledge the table has about a player, e.g. your own tier. */
@@ -413,14 +412,13 @@ const modeOf = (msg: TableState) => msg.mode ?? (msg.visibility === 'public' ? '
 
 export const scenes = {
   matchStart(msg: TableState, tagOf?: TagOf): CutScene {
-    const level = msg.level ? LEVEL_LABEL[msg.level] : undefined;
     return {
       name: 'match-start',
       title: en.cutRound(1),
       sub: MODE_LABEL[modeOf(msg)],
       players: seatOrder(msg).map((id) => {
         const p = playerOf(msg, id);
-        p.tag = tagOf?.(id) ?? (p.bot ? (modeOf(msg) === 'solo' && level ? level : en.cutBot) : en.cutPlayer);
+        p.tag = tagOf?.(id) ?? (p.bot ? en.cutBot : en.cutPlayer);
         return p;
       }),
     };

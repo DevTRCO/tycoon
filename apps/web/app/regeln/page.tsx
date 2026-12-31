@@ -118,7 +118,7 @@ export default function Rules() {
 
           <section>
             <h2>{R.bots.head}</h2>
-            <Terms items={R.bots.items} />
+            <p>{R.bots.text}</p>
           </section>
 
           <section>

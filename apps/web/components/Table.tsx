@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { JOKER_RANK, analyzeSet, beats, isWheel, titlesFor, type PlayerId, type Title } from '@tycoon/engine';
-import { tierFor, type BotLevel, type Emote, type Mode, type Rounds, type Visibility } from '@tycoon/protocol';
+import { tierFor, type Emote, type Mode, type Rounds, type Visibility } from '@tycoon/protocol';
 import { HTTP_SERVER } from '../lib/config';
 import { ratingOf, useAccount } from './account';
 import { Art, artUrl, backImage, feltImage } from './Art';
@@ -154,9 +154,9 @@ const RoomArt = memo(function RoomArt({ mode }: { mode: Mode }) {
 
 const SEAT_POS: Record<number, string[]> = { 1: ['mid'], 2: ['left', 'right'], 3: ['left', 'mid', 'right'] };
 
-export function Table(props: { tableId: string; visibility: Visibility; mode?: Mode; rounds?: Rounds; level?: BotLevel }) {
-  const { tableId, visibility, mode, rounds, level } = props;
-  const create = useMemo(() => ({ visibility, mode, rounds, level }), [visibility, mode, rounds, level]);
+export function Table(props: { tableId: string; visibility: Visibility; mode?: Mode; rounds?: Rounds }) {
+  const { tableId, visibility, mode, rounds } = props;
+  const create = useMemo(() => ({ visibility, mode, rounds }), [visibility, mode, rounds]);
   const { state, lobby, connection, needsName, rejected, error, emote, send, rejoin, leave } = useTable(tableId, create);
   const router = useRouter();
   const [confirmLeave, setConfirmLeave] = useState(false);

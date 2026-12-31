@@ -57,7 +57,8 @@ describe('table settings', () => {
     expect([parseMode('ranked'), parseMode('solo'), parseMode('friends'), parseMode(null), parseMode('x')]).toEqual([
       'ranked', 'solo', 'friends', 'friends', 'friends',
     ]);
-    expect([parseLevel('easy'), parseLevel('hard'), parseLevel(null), parseLevel('god')]).toEqual(['easy', 'hard', 'normal', 'normal']);
+    // One strength only: old links and stored tables with easy, normal or hard all map to it.
+    expect([parseLevel('easy'), parseLevel('normal'), parseLevel('hard'), parseLevel(null), parseLevel('god'), parseLevel()]).toEqual(Array(6).fill('ultra'));
     expect([parseRounds('1'), parseRounds(1), parseRounds('3'), parseRounds(null), parseRounds('2'), parseRounds('')]).toEqual([1, 1, 3, 3, 3, 3]);
   });
 });

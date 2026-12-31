@@ -2,7 +2,9 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   JOKER_RANK,
   applyAction,
-  chooseBotAction,
+  type Action,
+  chooseFairAction,
+  chooseUltraAction,
   createMatch,
   shuffle,
   standings,
@@ -69,7 +71,7 @@ interface TableData {
   visibility: Visibility;
   mode: Mode;
   rounds: Rounds;
-  /** Strength of the bots at this table. */
+  /** Always 'ultra'. Tables stored by older versions carry easy, normal or hard: `load` maps them. */
   level: BotLevel;
   hostId: PlayerId;
   humans: Person[];
@@ -200,7 +202,7 @@ export class Table extends DurableObject<Env> {
             // Tables from before the game modes: public quick play became 'ranked', rooms 'friends'.
             mode: stored.mode ?? (stored.visibility === 'public' ? 'ranked' : 'friends'),
             rounds: stored.rounds ?? 3,
-            level: stored.level ?? 'normal',
+            level: parseLevel(stored.level),
             rating: stored.rating ?? null,
             stats: stored.stats ?? {},
           }
@@ -239,7 +241,8 @@ export class Table extends DurableObject<Env> {
         visibility,
         mode,
         rounds: mode === 'ranked' ? 3 : parseRounds(query.get('rounds')),
-        level: mode === 'solo' ? parseLevel(query.get('level')) : 'normal',
+        // An old link may still carry `level=`: it no longer chooses anything.
+        level: parseLevel(query.get('level')),
         hostId: pid,
         humans: [{ id: pid, name, look }],
         bots: [],
@@ -580,16 +583,26 @@ export class Table extends DurableObject<Env> {
               match.pendingGives.find((g) => !here.has(g.from)) ??
               match.pendingGives[0]
             )?.from;
-      // Players who are away or out of time are played by the bot logic at its normal strength;
-      // only the table's own bots play at the chosen level.
-      const level: BotLevel = data.bots.some((b) => b.id === actor) ? data.level : 'normal';
-      const action = actor ? chooseBotAction(match, actor, level) : null;
+      const action = actor ? this.botAction(data, match, actor) : null;
       result = action ? applyAction(match, action) : null;
     }
     if (result?.ok) await this.advance(data, result);
   }
 
   // ---- helpers ------------------------------------------------------------
+
+  /**
+   * The table's own bots are one team and are handed the whole match state: they see every hand
+   * and play against the humans who are still at the table. A human seat that is away, out of
+   * time or left for good is played fairly instead, from that player's own view of the table.
+   */
+  private botAction(data: TableData, match: MatchState, actor: PlayerId): Action | null {
+    if (!data.bots.some((b) => b.id === actor)) return chooseFairAction(match, actor);
+    return chooseUltraAction(match, actor, {
+      bots: data.bots.map((b) => b.id),
+      humans: data.humans.map((h) => h.id).filter((id) => !data.left.includes(id)),
+    });
+  }
 
   private isBot(data: TableData, id: PlayerId): boolean {
     return data.left.includes(id) || data.bots.some((b) => b.id === id);

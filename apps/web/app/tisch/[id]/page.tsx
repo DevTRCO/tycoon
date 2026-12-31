@@ -2,7 +2,7 @@
 
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { parseLevel, parseMode, parseRounds, type Mode } from '@tycoon/protocol';
+import { parseMode, parseRounds, type Mode } from '@tycoon/protocol';
 import { Table } from '../../../components/Table';
 
 function TableRoute() {
@@ -16,7 +16,6 @@ function TableRoute() {
       visibility={mode === 'ranked' ? 'public' : 'private'}
       mode={mode}
       rounds={mode === 'ranked' ? 3 : parseRounds(query.get('rounds'))}
-      level={parseLevel(query.get('level'))}
     />
   );
 }

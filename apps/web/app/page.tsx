@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { MODES, NAME_MAX_LENGTH, TABLE_ID_PATTERN, tierFor, type BotLevel, type Mode, type Rounds } from '@tycoon/protocol';
+import { MODES, NAME_MAX_LENGTH, TABLE_ID_PATTERN, tierFor, type Mode, type Rounds } from '@tycoon/protocol';
 import { ratingOf, useAccount } from '../components/account';
 import type { ArtSlot } from '../components/art-slots';
 import { Banner, Frame, Hud, Stack, Toggle, useGo } from '../components/Frame';
@@ -43,12 +43,6 @@ const MODE_INFO: Record<Mode, { title: string; strap: string; sub: string; tag: 
 };
 const MODE_ORDER: Mode[] = ['ranked', 'solo', 'friends'];
 
-const LEVELS: { value: BotLevel; name: string; sub: string; art: ArtSlot }[] = [
-  { value: 'easy', name: en.levelEasy, sub: en.levelEasySub, art: 'level-easy' },
-  { value: 'normal', name: en.levelNormal, sub: en.levelNormalSub, art: 'level-normal' },
-  { value: 'hard', name: en.levelHard, sub: en.levelHardSub, art: 'level-hard' },
-];
-
 const ROUND_CHOICES: { value: Rounds; label: string }[] = [
   { value: 1, label: en.roundsCount(1) },
   { value: 3, label: en.roundsCount(3) },
@@ -79,7 +73,6 @@ function Start() {
 
   const [name, setName] = useState('');
   const [rounds, setRounds] = useState<Rounds>(3);
-  const [level, setLevel] = useState<BotLevel>('normal');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [resume, setResume] = useState<string | null>(null);
@@ -211,16 +204,12 @@ function Start() {
     side = (
       <>
         <Toggle label={en.roundsLabel} value={rounds} options={ROUND_CHOICES} onChange={setRounds} />
-        <Stack label={en.levelLabel}>
-          {LEVELS.map((l) => (
-            <Banner key={l.value} name={l.name} sub={l.sub} art={l.art} checked={level === l.value} onClick={() => setLevel(l.value)} />
-          ))}
-        </Stack>
+        <p className="f-fixed">{en.soloBots}</p>
       </>
     );
     foot = (
       <>
-        <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=solo&rounds=${rounds}&level=${level}`)}>
+        <button type="button" className="f-go" onClick={() => go(`/tisch/${roomCode()}?mode=solo&rounds=${rounds}`)}>
           {en.startGame}
         </button>
         <button type="button" className="f-alt" onClick={() => go('/')}>

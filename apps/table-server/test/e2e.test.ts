@@ -219,7 +219,7 @@ describe.skipIf(!SERVER)('table server', () => {
     const solo = await Client.join('solo-0001', id, '&mode=solo&rounds=1&level=hard&stake=10000&v=public');
     const first = await solo.until((c) => c.state());
     expect(solo.messages.some((m) => m.type === 'lobby')).toBe(false);
-    expect(first).toMatchObject({ mode: 'solo', rounds: 1, level: 'hard', visibility: 'private', hostId: 'solo-0001' });
+    expect(first).toMatchObject({ mode: 'solo', rounds: 1, level: 'ultra', visibility: 'private', hostId: 'solo-0001' });
     expect(first.view.rules.rounds).toBe(1);
     expect(first.seats.filter((s) => s.bot)).toHaveLength(3);
     expect(first.view.deckCounts[16]).toBe(2);
@@ -259,7 +259,7 @@ describe.skipIf(!SERVER)('table server', () => {
       return s && s.view.phase !== 'matchEnd' ? s : null;
     });
     expect(solo.messages.slice(before).some((m) => m.type === 'lobby')).toBe(false);
-    expect(again).toMatchObject({ mode: 'solo', rounds: 1, level: 'hard' });
+    expect(again).toMatchObject({ mode: 'solo', rounds: 1, level: 'ultra' });
     expect(again.view.round).toBe(1);
     expect(again.view.players.every((p) => p.score === 0)).toBe(true);
     solo.ws.close();
@@ -268,7 +268,7 @@ describe.skipIf(!SERVER)('table server', () => {
   it('maps the old v= parameter to modes and lets the host of a friends room pick the rounds', async () => {
     const legacy = await Client.join('legacy-001', table(), '&v=public&stake=1000');
     const ranked = await legacy.until((c) => c.lobby());
-    expect(ranked).toMatchObject({ mode: 'ranked', visibility: 'public', rounds: 3, level: 'normal' });
+    expect(ranked).toMatchObject({ mode: 'ranked', visibility: 'public', rounds: 3, level: 'ultra' });
     expect(ranked.deadline).not.toBeNull(); // quick play starts on its own
     legacy.ws.close();
 
@@ -278,12 +278,12 @@ describe.skipIf(!SERVER)('table server', () => {
 
     // An explicit mode wins over v=; ranked is always three rounds at normal strength.
     const explicit = await Client.join('legacy-003', table(), '&mode=ranked&v=private&rounds=1&level=hard');
-    expect(await explicit.until((c) => c.lobby())).toMatchObject({ mode: 'ranked', visibility: 'public', rounds: 3, level: 'normal' });
+    expect(await explicit.until((c) => c.lobby())).toMatchObject({ mode: 'ranked', visibility: 'public', rounds: 3, level: 'ultra' });
     explicit.ws.close();
 
     const id = table();
     const host = await Client.join('legacy-004', id, '&mode=friends&rounds=1&level=hard&stake=1000');
-    expect(await host.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, level: 'normal' });
+    expect(await host.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, level: 'ultra' });
     const guest = await Client.join('legacy-005', id, '&mode=solo&rounds=3');
     expect(await guest.until((c) => c.lobby())).toMatchObject({ mode: 'friends', rounds: 1, hostId: 'legacy-004' });
     host.send({ type: 'start' });

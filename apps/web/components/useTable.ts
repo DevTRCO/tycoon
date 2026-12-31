@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerId } from '@tycoon/engine';
-import type { BotLevel, ClientMessage, Emote, Mode, RejectReason, Rounds, ServerMessage, Visibility } from '@tycoon/protocol';
+import type { ClientMessage, Emote, Mode, RejectReason, Rounds, ServerMessage, Visibility } from '@tycoon/protocol';
 import { EMOTES } from '@tycoon/protocol';
 import { WS_SERVER } from '../lib/config';
 
@@ -53,7 +53,6 @@ export interface CreateParams {
   visibility: Visibility;
   mode?: Mode;
   rounds?: Rounds;
-  level?: BotLevel;
 }
 
 export function useTable(tableId: string, create: CreateParams) {
@@ -70,7 +69,7 @@ export function useTable(tableId: string, create: CreateParams) {
   const [attempt, setAttempt] = useState(0);
   const socket = useRef<WebSocket | null>(null);
   const left = useRef(false);
-  const { visibility, mode, rounds, level } = create;
+  const { visibility, mode, rounds } = create;
 
   useEffect(() => {
     let disposed = false;
@@ -101,7 +100,7 @@ export function useTable(tableId: string, create: CreateParams) {
       }
       if (disposed) return;
 
-      const extra = `${mode ? `&mode=${mode}` : ''}${rounds ? `&rounds=${rounds}` : ''}${level ? `&level=${level}` : ''}`;
+      const extra = `${mode ? `&mode=${mode}` : ''}${rounds ? `&rounds=${rounds}` : ''}`;
       const url = `${WS_SERVER}/table/${encodeURIComponent(tableId)}?ticket=${ticket}&v=${visibility}${extra}`;
       const ws = new WebSocket(url);
       socket.current = ws;
@@ -149,7 +148,7 @@ export function useTable(tableId: string, create: CreateParams) {
       clearTimeout(retry);
       socket.current?.close();
     };
-  }, [tableId, visibility, mode, rounds, level, attempt]);
+  }, [tableId, visibility, mode, rounds, attempt]);
 
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));

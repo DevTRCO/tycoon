@@ -15,7 +15,6 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   replaced: en.rejectReplaced,
 };
 
-const LEVEL_NAME = { easy: en.levelEasy, normal: en.levelNormal, hard: en.levelHard } as const;
 
 export function Rejected({ reason, onRetry }: { reason: RejectReason; onRetry: () => void }) {
   const { out, go } = useGo('rejected');
@@ -165,7 +164,6 @@ export function Room(props: { lobby: LobbyState; send: (m: ClientMessage) => voi
         screen="room-solo"
         title={en.soloTitle}
         strap={en.soloStrap}
-        tags={[LEVEL_NAME[lobby.level ?? 'normal']]}
         scene="hero-solo"
         home
         nav={go}
