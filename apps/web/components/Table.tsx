@@ -618,14 +618,7 @@ export function Table(props: { tableId: string; visibility: Visibility; mode?: M
                 <span className="rank-badge">
                   <b>{myRank.place}.</b> {myRank.label}
                 </span>
-              ) : (
-                <span className="left" aria-label={en.cardsLeft(meSeen.cardCount)}>
-                  <span className="k">{en.cards}</span>
-                  <b className="n" key={meSeen.cardCount}>
-                    {meSeen.cardCount}
-                  </b>
-                </span>
-              )}
+              ) : null}
               <span className="score">{en.points(me.score)}</span>
             </div>
             {stage.passed.includes(you) && !myRank && !mySay && <span className="bubble">{en.passed}</span>}
