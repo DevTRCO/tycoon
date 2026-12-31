@@ -90,24 +90,24 @@ export interface CutState {
 
 /** Length of the full scene in ms. Banners are capped at BANNER_MS, the reduced-motion card shows for STILL_MS. */
 export const CUT_MS: Record<CutName, number> = {
-  'match-start': 1600,
-  'round-start': 900,
-  revolution: 900,
-  counter: 900,
-  'eight-stop': 500,
-  wheel: 500,
-  'last-card': 600,
-  finish: 800,
-  bankrupt: 800,
-  'round-end': 1200,
-  'rank-up': 1400,
-  'rank-down': 1400,
-  victory: 1600,
-  defeat: 1600,
-  'match-over': 900,
+  'match-start': 2600,
+  'round-start': 1600,
+  revolution: 1700,
+  counter: 1700,
+  'eight-stop': 1000,
+  wheel: 1000,
+  'last-card': 1100,
+  finish: 1400,
+  bankrupt: 1500,
+  'round-end': 2000,
+  'rank-up': 2400,
+  'rank-down': 2400,
+  victory: 2700,
+  defeat: 2700,
+  'match-over': 1600,
 };
-export const BANNER_MS = 700;
-export const STILL_MS = 400;
+export const BANNER_MS = 1200;
+export const STILL_MS = 700;
 
 export const CUT_SLOT: Record<CutName, ArtSlot> = {
   'match-start': 'cut-match-start',

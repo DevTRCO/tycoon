@@ -431,40 +431,41 @@ html { touch-action: manipulation; }
    A layer over the whole table: slanted planes wipe in, an art slot and big type carry the moment, a slanted
    wipe hands back to the table. --ms is the length of the scene; entrances have fixed lengths, the exit is
    pinned to the end. v-full: the staged scene. v-banner: a plate that never takes input. v-still: reduced motion. */
-.cs { --ease: cubic-bezier(.1, .9, .2, 1); --snap: cubic-bezier(.2, 1.5, .4, 1); position: fixed; inset: 0; z-index: 19; overflow: hidden; color: var(--paper); font-family: var(--display); font-style: italic; font-weight: 900; text-transform: uppercase; }
-.cs.v-full { cursor: pointer; animation: cs-leave .2s calc(var(--ms) - .2s) cubic-bezier(.7, 0, .9, .4) forwards; }
+.cs { --ease: cubic-bezier(.22, .8, .24, 1); --snap: cubic-bezier(.25, 1.2, .35, 1); position: fixed; inset: 0; z-index: 19; overflow: hidden; color: var(--paper); font-family: var(--display); font-style: italic; font-weight: 900; text-transform: uppercase; }
+.cs.v-full { cursor: pointer; animation: cs-leave .42s calc(var(--ms) - .42s) cubic-bezier(.6, 0, .3, 1) forwards; }
 .cs.through, .cs.v-banner, .cs.v-still { pointer-events: none; cursor: default; }
 @keyframes cs-leave {
-  from { clip-path: polygon(0 0, 130% 0, 130% 100%, -30% 100%); }
+  from { clip-path: polygon(0 0, 130% 0, 130% 100%, -30% 100%); opacity: 1; }
+  70% { opacity: 1; }
   to { clip-path: polygon(130% 0, 130% 0, 130% 100%, 100% 100%); }
 }
 .cs-in { position: absolute; inset: 0; }
 .cs-plane { position: absolute; }
 .cs-plane::after { content: ''; position: absolute; inset: 0; }
-.cs-plane.a { inset: -10% -45%; background: var(--ink); transform: skewX(-18deg); animation: cs-wipe .16s var(--ease) both; }
+.cs-plane.a { inset: -10% -45%; background: var(--ink); transform: skewX(-18deg); animation: cs-wipe 0.27s var(--ease) both; }
 .cs-plane.a::after { background: radial-gradient(#f3efe61f 1.4px, transparent 1.7px) 0 0 / 12px 12px; -webkit-mask-image: linear-gradient(115deg, transparent 35%, #000 90%); mask-image: linear-gradient(115deg, transparent 35%, #000 90%); }
-.cs-plane.b { inset: -20% -30% -20% 60%; background: var(--red); transform: skewX(-18deg); box-shadow: -12px 0 0 var(--ink), -15px 0 0 var(--paper); animation: cs-from-right .2s .05s var(--ease) both; }
+.cs-plane.b { inset: -20% -30% -20% 60%; background: var(--red); transform: skewX(-18deg); box-shadow: -12px 0 0 var(--ink), -15px 0 0 var(--paper); animation: cs-from-right 0.34s 0.09s var(--ease) both; }
 .cs-plane.b::after { background: radial-gradient(#0d0b1438 1.6px, transparent 1.9px) 0 0 / 12px 12px; -webkit-mask-image: linear-gradient(100deg, #000, transparent 62%); mask-image: linear-gradient(100deg, #000, transparent 62%); }
-.cs-plane.c { left: -10%; right: 46%; bottom: -170px; height: 290px; background: var(--stone); border-top: 5px solid var(--red); transform-origin: 0 0; transform: rotate(3.2deg); animation: cs-from-below .2s .1s var(--ease) both; }
+.cs-plane.c { left: -10%; right: 46%; bottom: -170px; height: 290px; background: var(--stone); border-top: 5px solid var(--red); transform-origin: 0 0; transform: rotate(3.2deg); animation: cs-from-below 0.34s 0.17s var(--ease) both; }
 @keyframes cs-wipe { from { transform: skewX(-18deg) translateX(-130%); } }
 @keyframes cs-from-right { from { translate: 60vw 0; } }
 @keyframes cs-from-below { from { translate: 0 120%; } }
-@keyframes cs-slam { from { opacity: 0; scale: 1.9; } }
+@keyframes cs-slam { from { opacity: 0; scale: 1.3; } }
 @keyframes cs-pop { from { opacity: 0; scale: .6; } }
 @keyframes cs-row { from { opacity: 0; translate: 70px 0; } }
-@keyframes cs-art { from { opacity: 0; translate: -8vw 0; scale: 1.06; } }
+@keyframes cs-art { from { opacity: 0; translate: -5vw 0; scale: 1.04; } }
 
 /* The art slot: a slanted window with a hard shadow. */
-.cs-art { position: absolute; left: 5%; top: 9%; width: 54%; height: 56%; filter: drop-shadow(10px 10px 0 var(--red)); animation: cs-art .22s .06s var(--ease) both; }
+.cs-art { position: absolute; left: 5%; top: 9%; width: 54%; height: 56%; filter: drop-shadow(10px 10px 0 var(--red)); animation: cs-art 0.37s 0.1s var(--ease) both; }
 .cs-art .pic { clip-path: polygon(9% 0, 100% 0, 91% 100%, 0 100%); }
 .cs-art .art-target { left: 50%; width: min(40vmin, 340px); }
 .cs-art .art-cap { left: 14%; top: auto; bottom: 12%; max-width: 70%; }
 
 /* Title plate and its tag. The size follows the length of the title so it always fits the width. */
 .cs-head { position: absolute; left: 6%; bottom: 12%; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; transform-origin: 0 100%; transform: rotate(-4deg); }
-.cs-title { display: block; background: var(--paper); color: var(--ink); font-size: min(clamp(54px, 11vw, 168px), calc(80vw / (var(--len) * .62))); line-height: .86; letter-spacing: -.015em; padding: .1em .3em .12em .2em; white-space: nowrap; transform: skewX(-8deg); box-shadow: 8px 8px 0 var(--red), 14px 14px 0 var(--ink); animation: cs-slam .2s .1s var(--snap) both; }
-.cs-sub { margin-left: 26px; background: var(--red); color: var(--paper); font-size: clamp(13px, 1.7vw, 22px); line-height: 1.2; letter-spacing: .16em; padding: 4px 14px; white-space: nowrap; transform: skewX(-8deg); box-shadow: 4px 4px 0 var(--ink); animation: cs-slam .18s .2s var(--snap) both; }
-.cs-skip { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 3; min-height: 32px; padding: 0 12px; background: var(--ink); color: var(--paper); outline: 2px solid #f3efe680; outline-offset: -2px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .14em; font-size: 12px; transform: skewX(-10deg); animation: fade .2s .25s both; }
+.cs-title { display: block; background: var(--paper); color: var(--ink); font-size: min(clamp(54px, 11vw, 168px), calc(80vw / (var(--len) * .62))); line-height: .86; letter-spacing: -.015em; padding: .1em .3em .12em .2em; white-space: nowrap; transform: skewX(-8deg); box-shadow: 8px 8px 0 var(--red), 14px 14px 0 var(--ink); animation: cs-slam 0.34s 0.17s var(--snap) both; }
+.cs-sub { margin-left: 26px; background: var(--red); color: var(--paper); font-size: clamp(13px, 1.7vw, 22px); line-height: 1.2; letter-spacing: .16em; padding: 4px 14px; white-space: nowrap; transform: skewX(-8deg); box-shadow: 4px 4px 0 var(--ink); animation: cs-slam 0.31s 0.34s var(--snap) both; }
+.cs-skip { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 3; min-height: 32px; padding: 0 12px; background: var(--ink); color: var(--paper); outline: 2px solid #f3efe680; outline-offset: -2px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .14em; font-size: 12px; transform: skewX(-10deg); animation: fade 0.34s 0.42s both; }
 
 /* Portraits, names, tags. */
 .cs-pic { position: relative; display: block; width: var(--as, 44px); aspect-ratio: 1; flex: none; border: 2px solid var(--paper); background: var(--ink); overflow: hidden; }
@@ -475,7 +476,7 @@ html { touch-action: manipulation; }
 /* A list of the four players on the right plane: titles going in, final standings. */
 .cs-rows { --h: 56px; --gap: 12px; position: absolute; right: 4%; top: 50%; z-index: 1; width: min(36%, 460px); translate: 0 -50%; rotate: -2deg; list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .cs-rows li { display: flex; align-items: stretch; height: var(--h); }
-.cs-rows .cs-row { flex: 1; min-width: 0; --as: 42px; display: flex; align-items: center; gap: 10px; height: var(--h); padding: 0 12px 0 6px; background: var(--ink); border: 2px solid var(--paper); box-shadow: 5px 5px 0 #0d0b1480; font-size: 20px; animation: cs-row .2s calc(.16s + var(--i) * .05s) var(--ease) both; }
+.cs-rows .cs-row { flex: 1; min-width: 0; --as: 42px; display: flex; align-items: center; gap: 10px; height: var(--h); padding: 0 12px 0 6px; background: var(--ink); border: 2px solid var(--paper); box-shadow: 5px 5px 0 #0d0b1480; font-size: 20px; animation: cs-row 0.34s calc(0.27s + var(--i) * 0.09s) var(--ease) both; }
 .cs-rows li.you .cs-row { background: var(--paper); color: var(--ink); border-color: var(--ink); box-shadow: 5px 5px 0 var(--ink); }
 .cs-rows li.you .cs-pic { border-color: var(--ink); }
 .cs-rows .cs-name { flex: 1; }
@@ -488,7 +489,7 @@ html { touch-action: manipulation; }
 .k-roster .cs-plane.b { inset: 44% -30% -30% -30%; transform: skewY(-5deg); box-shadow: 0 -12px 0 var(--ink), 0 -15px 0 var(--paper); animation-name: cs-from-below; }
 .k-roster .cs-plane.c { display: none; }
 .cs-roster { position: absolute; left: 5%; right: 5%; bottom: 8%; height: 50%; list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 2.4%; }
-.cs-roster li { position: relative; min-width: 0; background: var(--ink); border: 3px solid var(--paper); box-shadow: 8px 8px 0 var(--ink); transform: skewX(-8deg); overflow: hidden; animation: cs-rise .26s calc(.24s + var(--i) * .17s) var(--ease) both; }
+.cs-roster li { position: relative; min-width: 0; background: var(--ink); border: 3px solid var(--paper); box-shadow: 8px 8px 0 var(--ink); transform: skewX(-8deg); overflow: hidden; animation: cs-rise 0.44s calc(0.41s + var(--i) * 0.29s) var(--ease) both; }
 .cs-roster li:nth-child(even) { translate: 0 -7%; animation-name: cs-drop; }
 .cs-roster li.you { border-color: var(--ink); box-shadow: 8px 8px 0 var(--paper); }
 @keyframes cs-rise { from { opacity: 0; transform: skewX(-8deg) translateY(115%); } }
@@ -502,18 +503,18 @@ html { touch-action: manipulation; }
 
 /* Going out, going bankrupt: the player, the place, the title as a stamp. */
 .k-stamp .cs-art { left: auto; right: 3%; top: 7%; width: 42%; height: 40%; }
-.cs-who { position: absolute; left: 7%; top: 9%; width: min(30%, 46vh); aspect-ratio: 4 / 5; border: 4px solid var(--paper); box-shadow: 12px 12px 0 var(--red); transform: skewX(-6deg) rotate(-2deg); overflow: hidden; animation: cs-art .22s .08s var(--ease) both; }
+.cs-who { position: absolute; left: 7%; top: 9%; width: min(30%, 46vh); aspect-ratio: 4 / 5; border: 4px solid var(--paper); box-shadow: 12px 12px 0 var(--red); transform: skewX(-6deg) rotate(-2deg); overflow: hidden; animation: cs-art 0.37s 0.14s var(--ease) both; }
 .cs-who .cs-pic { position: absolute; inset: 0 -12%; width: auto; aspect-ratio: auto; border: 0; transform: skewX(6deg); --as: clamp(120px, 30vh, 260px); }
 .cs-who .cs-pic .art-cap { left: 20%; right: 20%; bottom: 64px; }
 .cs-who .cs-pic .art-marks { inset: 8px 16%; }
 .cs-who .cs-name { position: absolute; left: 0; right: 0; bottom: 0; background: var(--paper); color: var(--ink); font-size: clamp(18px, 2.4vw, 32px); line-height: 1; padding: 9px 14px 10px; }
-.cs-place { position: absolute; left: 41%; top: 3%; font-size: clamp(190px, 58vh, 480px); line-height: .9; color: var(--paper); text-shadow: 10px 10px 0 var(--red), 18px 18px 0 var(--ink); animation: cs-slam .22s .16s var(--snap) both; }
-.cs-stamp { position: absolute; right: 7%; bottom: 20%; z-index: 2; font-size: clamp(34px, 6vw, 88px); line-height: 1; letter-spacing: .02em; color: var(--paper); border: 6px solid var(--paper); outline: 2px solid var(--paper); outline-offset: 5px; padding: .12em .34em .14em; rotate: -9deg; white-space: nowrap; animation: stamp .3s .36s var(--snap) both; }
+.cs-place { position: absolute; left: 41%; top: 3%; font-size: clamp(190px, 58vh, 480px); line-height: .9; color: var(--paper); text-shadow: 10px 10px 0 var(--red), 18px 18px 0 var(--ink); animation: cs-slam 0.37s 0.27s var(--snap) both; }
+.cs-stamp { position: absolute; right: 7%; bottom: 20%; z-index: 2; font-size: clamp(34px, 6vw, 88px); line-height: 1; letter-spacing: .02em; color: var(--paper); border: 6px solid var(--paper); outline: 2px solid var(--paper); outline-offset: 5px; padding: .12em .34em .14em; rotate: -9deg; white-space: nowrap; animation: stamp 0.51s 0.61s var(--snap) both; }
 .k-stamp .cs-head { left: 30%; }
 .n-bankrupt .cs-who { box-shadow: 12px 12px 0 var(--stone); }
 .n-bankrupt .cs-who .cs-pic { filter: grayscale(1) brightness(.75); }
 .n-bankrupt .cs-who::after { z-index: 1; }
-.n-bankrupt .cs-who::after { content: ''; position: absolute; left: -20%; right: -20%; top: 46%; height: 26px; background: var(--red); box-shadow: 0 6px 0 var(--ink); rotate: -32deg; transform-origin: 0 50%; animation: cs-strike .16s .3s cubic-bezier(.3, 0, .2, 1) both; }
+.n-bankrupt .cs-who::after { content: ''; position: absolute; left: -20%; right: -20%; top: 46%; height: 26px; background: var(--red); box-shadow: 0 6px 0 var(--ink); rotate: -32deg; transform-origin: 0 50%; animation: cs-strike 0.27s 0.51s cubic-bezier(.3, 0, .2, 1) both; }
 @keyframes cs-strike { from { transform: scaleX(0); } }
 .n-bankrupt .cs-title { background: var(--red); color: var(--paper); box-shadow: 8px 8px 0 var(--paper), 14px 14px 0 var(--ink); }
 .n-bankrupt .cs-sub { background: var(--ink); }
@@ -536,7 +537,7 @@ html { touch-action: manipulation; }
 .cs-band .cs-title { font-size: min(clamp(34px, 7vw, 96px), calc(46vw / (var(--len) * .62))); box-shadow: 6px 6px 0 var(--ink); animation: none; }
 .cs-band .cs-sub { background: var(--ink); animation: none; box-shadow: none; }
 .cs-band .cs-place { position: relative; left: auto; top: auto; font-size: clamp(110px, 27vh, 230px); line-height: .8; text-shadow: 7px 7px 0 var(--ink); animation: none; }
-.cs-band .cs-stamp { position: relative; right: auto; bottom: auto; font-size: clamp(22px, 3.6vw, 48px); border-width: 4px; outline-offset: 3px; animation: stamp .28s .22s var(--snap) both; }
+.cs-band .cs-stamp { position: relative; right: auto; bottom: auto; font-size: clamp(22px, 3.6vw, 48px); border-width: 4px; outline-offset: 3px; animation: stamp 0.48s 0.37s var(--snap) both; }
 .n-last-card .cs-band { background: var(--ink); box-shadow: none; border-block: 14px solid; border-image: repeating-linear-gradient(-45deg, var(--red) 0 14px, var(--paper) 14px 28px) 14; }
 .n-last-card .cs-title { background: var(--red); color: var(--paper); box-shadow: 6px 6px 0 var(--paper); }
 .n-last-card .cs-sub { background: var(--paper); color: var(--ink); }
@@ -546,23 +547,23 @@ html { touch-action: manipulation; }
 .k-order .cs-head { bottom: auto; top: 9%; transform-origin: 0 0; transform: rotate(-3deg); }
 .k-order .cs-title { font-size: min(clamp(40px, 6.4vw, 96px), calc(80vw / (var(--len) * .62))); }
 .k-order .cs-rows { --h: clamp(52px, 10vh, 76px); --gap: clamp(8px, 1.8vh, 16px); right: auto; left: 7%; top: 60%; width: min(50%, 620px); }
-.k-order .cs-rows .cs-row { --as: calc(var(--h) - 14px); font-size: clamp(20px, 3.2vh, 30px); animation: cs-pop .16s calc(.08s + var(--i) * .03s) var(--ease) backwards, cs-move .4s .42s cubic-bezier(.6, 0, .2, 1) backwards; }
+.k-order .cs-rows .cs-row { --as: calc(var(--h) - 14px); font-size: clamp(20px, 3.2vh, 30px); animation: cs-pop 0.27s calc(0.14s + var(--i) * 0.05s) var(--ease) backwards, cs-move 0.68s 0.71s cubic-bezier(.6, 0, .2, 1) backwards; }
 .k-order .cs-no { width: calc(var(--h) - 12px); font-size: clamp(28px, 5.4vh, 44px); }
-.k-order .cs-tag { font-size: 14px; padding: 2px 10px; animation: cs-slam .16s .84s var(--snap) both; }
+.k-order .cs-tag { font-size: 14px; padding: 2px 10px; animation: cs-slam 0.27s 1.43s var(--snap) both; }
 @keyframes cs-move { from { translate: 0 calc(var(--move) * (var(--h) + var(--gap))); } }
 
 /* Rank change: the emblem, the stars filling or emptying. */
 .k-rank .cs-art { left: 22%; top: 7%; width: 56%; height: 60%; }
 .cs-emblem { position: absolute; left: 50%; top: 37%; z-index: 1; display: grid; translate: -50% -50%; }
-.cs-emblem .f-badge { --bs: clamp(150px, 36vh, 300px); grid-area: 1 / 1; filter: drop-shadow(9px 9px 0 #0d0b1499); animation: cs-slam .26s .14s var(--snap) both; }
-.cs-emblem.swap .old { animation: cs-slam .22s .1s var(--snap) backwards, cs-gone .22s .5s cubic-bezier(.6, 0, .9, .4) forwards; }
-.cs-emblem.swap .new { animation: cs-slam .28s .64s var(--snap) both; }
+.cs-emblem .f-badge { --bs: clamp(150px, 36vh, 300px); grid-area: 1 / 1; filter: drop-shadow(9px 9px 0 #0d0b1499); animation: cs-slam 0.44s 0.24s var(--snap) both; }
+.cs-emblem.swap .old { animation: cs-slam 0.37s 0.17s var(--snap) backwards, cs-gone 0.37s 0.85s cubic-bezier(.6, 0, .9, .4) forwards; }
+.cs-emblem.swap .new { animation: cs-slam 0.48s 1.09s var(--snap) both; }
 @keyframes cs-gone { to { opacity: 0; scale: .5; rotate: -24deg; } }
-.cs-stars { position: absolute; left: 50%; top: 66%; z-index: 1; display: flex; gap: clamp(22px, 3.4vw, 40px); translate: -50% 0; animation: cs-pop .2s .2s var(--ease) both; }
+.cs-stars { position: absolute; left: 50%; top: 66%; z-index: 1; display: flex; gap: clamp(22px, 3.4vw, 40px); translate: -50% 0; animation: cs-pop 0.34s 0.34s var(--ease) both; }
 .cs-stars i { width: clamp(26px, 4.6vh, 40px); aspect-ratio: 1; rotate: 45deg; border: 4px solid var(--paper); box-shadow: 4px 4px 0 var(--ink); }
 .cs-stars i.was, .cs-stars i.fill { background: var(--paper); }
-.cs-stars i.fill { animation: cs-fill .28s calc(.78s + var(--i) * .13s) var(--snap) backwards; }
-.cs-stars i.was.drain { background: none; animation: cs-drain .3s calc(.78s + (2 - var(--i)) * .13s) cubic-bezier(.5, 0, .8, .4) backwards; }
+.cs-stars i.fill { animation: cs-fill 0.48s calc(1.33s + var(--i) * 0.22s) var(--snap) backwards; }
+.cs-stars i.was.drain { background: none; animation: cs-drain 0.51s calc(1.33s + (2 - var(--i)) * 0.22s) cubic-bezier(.5, 0, .8, .4) backwards; }
 @keyframes cs-fill { from { background: transparent; scale: 2.4; } }
 @keyframes cs-drain { from { background: var(--paper); } 60% { background: var(--paper); scale: 1.25; } }
 .k-rank .cs-head { left: 0; right: 0; bottom: 7%; align-items: center; transform-origin: 50% 100%; transform: rotate(-3deg); }
@@ -584,10 +585,10 @@ html { touch-action: manipulation; }
 .n-eight-stop .cs-art, .n-wheel .cs-art, .n-victory .cs-art { filter: drop-shadow(10px 10px 0 var(--ink)); }
 .n-eight-stop .cs-title, .n-wheel .cs-title { box-shadow: 8px 8px 0 var(--ink); }
 .n-eight-stop .cs-sub, .n-wheel .cs-sub, .n-victory .cs-sub { background: var(--ink); box-shadow: 4px 4px 0 var(--paper); }
-.n-eight-stop .cs-plane.a, .n-wheel .cs-plane.a { animation-duration: .1s; }
-.n-eight-stop .cs-title, .n-wheel .cs-title { animation: cs-slam .12s .05s var(--snap) both; }
-.n-eight-stop .cs-sub, .n-wheel .cs-sub { animation: cs-slam .1s .12s var(--snap) both; }
-.n-eight-stop .cs-art, .n-wheel .cs-art { animation: cs-art .12s .02s var(--ease) both; }
+.n-eight-stop .cs-plane.a, .n-wheel .cs-plane.a { animation-duration: 0.17s; }
+.n-eight-stop .cs-title, .n-wheel .cs-title { animation: cs-slam 0.2s 0.09s var(--snap) both; }
+.n-eight-stop .cs-sub, .n-wheel .cs-sub { animation: cs-slam 0.17s 0.2s var(--snap) both; }
+.n-eight-stop .cs-art, .n-wheel .cs-art { animation: cs-art 0.2s 0.03s var(--ease) both; }
 .n-defeat .cs-plane.b, .n-rank-down .cs-plane.b { background: var(--stone); box-shadow: -12px 0 0 var(--ink), -15px 0 0 var(--paper); }
 .n-rank-down .cs-plane.b { box-shadow: 0 -12px 0 var(--ink), 0 -15px 0 var(--paper); }
 .n-defeat .cs-art, .n-rank-down .cs-art { filter: drop-shadow(10px 10px 0 var(--stone)) grayscale(1); }
