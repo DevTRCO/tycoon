@@ -22,8 +22,27 @@ import type {
   Settings,
 } from './types';
 
-// Available in Node, browsers and Workers; declared here so the engine needs no platform typings.
-declare function structuredClone<T>(value: T): T;
+/**
+ * A copy the engine may change. Cards, settings and the last hand's result are never changed in
+ * place, so the copy shares them with the original: treat every state as read-only.
+ */
+function cloneState(s: MatchState): MatchState {
+  const h = s.hand;
+  return {
+    ...s,
+    seats: s.seats.map((x) => ({ ...x })),
+    hand: h && {
+      ...h,
+      deck: [...h.deck],
+      burned: [...h.burned],
+      board: [...h.board],
+      seats: h.seats.map((x) => x && { ...x, hole: [...x.hole] }),
+      blinds: { ...h.blinds },
+    },
+    bustOrder: [...s.bustOrder],
+    standings: s.standings && [...s.standings],
+  };
+}
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
@@ -197,7 +216,7 @@ function post(state: MatchState, seat: number, amount: number): number {
  */
 export function startHand(prev: MatchState, rng: Rng): Result {
   if (prev.phase !== 'waiting' && prev.phase !== 'handEnd') return { ok: false, error: 'wrongPhase' };
-  const state = structuredClone(prev);
+  const state = cloneState(prev);
   const events: GameEvent[] = [];
 
   state.handNo += 1;
@@ -360,7 +379,8 @@ function fail(error: ErrorCode): Result {
 
 /**
  * Applies one action of the player on turn and plays on as far as no decision is needed:
- * next street, all-in runout, showdown, pots, busts, match end. The input state is not changed.
+ * next street, all-in runout, showdown, pots, busts, match end. The input state is not changed;
+ * the new state shares its unchanged parts with it.
  */
 export function applyAction(prev: MatchState, player: PlayerId, action: Action): Result {
   if (prev.phase !== 'betting' || !prev.hand) return fail('wrongPhase');
@@ -413,7 +433,7 @@ export function applyAction(prev: MatchState, player: PlayerId, action: Action):
       return fail('badAmount');
   }
 
-  const state = structuredClone(prev);
+  const state = cloneState(prev);
   const hand = state.hand!;
   const hs = hand.seats[seat]!;
   const s = state.seats[seat]!;
@@ -708,7 +728,7 @@ export function viewFor(state: MatchState, player: PlayerId | null): PlayerView 
   const board = hand ? hand.board.map((c) => ({ ...c })) : [];
   return {
     you,
-    settings: structuredClone(state.settings),
+    settings: { ...state.settings, levels: state.settings.levels.map((l) => ({ ...l })) },
     phase: state.phase,
     handNo: state.handNo,
     level: state.level,
@@ -751,7 +771,7 @@ export function viewFor(state: MatchState, player: PlayerId | null): PlayerView 
     yourHand: hole.length === 2 && board.length >= 3 ? evaluate([...hole, ...board]) : null,
     legal: you !== null ? legalActions(state, you) : null,
     runout: hand ? hand.runout : false,
-    lastHand: state.lastHand ? structuredClone(state.lastHand) : null,
+    lastHand: state.lastHand,
     bustOrder: [...state.bustOrder],
     standings: state.standings ? [...state.standings] : null,
   };

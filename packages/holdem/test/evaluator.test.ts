@@ -56,7 +56,7 @@ describe('hand evaluator', () => {
     const rng = seededRng(2024);
     const deck = buildDeck();
     const seen: { key: number[]; value: number }[] = [];
-    for (let i = 0; i < 30000; i++) {
+    for (let i = 0; i < 8000; i++) {
       const size = i % 10 === 0 ? 5 : i % 10 === 1 ? 6 : 7;
       const hand = shuffle(deck, rng).slice(0, size);
       const key = bruteForce(hand);

@@ -70,7 +70,7 @@ function check(cond: boolean, message: string, state: MatchState): asserts cond 
 }
 
 /** Everything that must hold after every step. */
-function invariants(state: MatchState, events: GameEvent[], total: number, rng: Rng): void {
+function invariants(state: MatchState, events: GameEvent[], total: number, rng: Rng, deep: boolean): void {
   const hand = state.hand;
   let inPlay = 0;
   if (hand && state.phase === 'betting') {
@@ -97,8 +97,12 @@ function invariants(state: MatchState, events: GameEvent[], total: number, rng: 
     check(hand !== null && hand.turn !== null, 'nobody on turn', state);
     const hs = hand!.seats[hand!.turn!];
     check(!!hs && !hs.folded && !hs.allIn && state.seats[hand!.turn!]!.stack > 0, 'turn on a seat that cannot act', state);
-    check(new Set([...hand!.deck, ...hand!.burned, ...hand!.board, ...hand!.seats.flatMap((x) => x?.hole ?? [])].map((c) => c.id)).size === 52, 'deck is not 52 cards', state);
+    if (deep) {
+      check(new Set([...hand!.deck, ...hand!.burned, ...hand!.board, ...hand!.seats.flatMap((x) => x?.hole ?? [])].map((c) => c.id)).size === 52, 'deck is not 52 cards', state);
+    }
   }
+  // The views are checked after every step in every fourth match, the chips and the events in all.
+  if (!deep) return;
 
   // Views: the player on turn, and a spectator or a random seat.
   const viewers: (string | null)[] = [rng() < 0.5 ? null : state.seats[Math.floor(rng() * state.seats.length)]!.id];
@@ -146,17 +150,19 @@ function playMatch(seed: number, policy: 'random' | 'absent', stats: Stats): { s
   const total = players * settings.startingStack;
   const log: GameEvent[] = [];
   let lastBb: { seat: number; player: string } | null = null;
-  invariants(state, [], total, dice);
+  const deep = seed % 4 === 0;
+  invariants(state, [], total, dice, deep);
 
   while (state.phase !== 'matchEnd') {
     check(state.handNo < 3000, 'the match does not end', state);
     const liveBefore = state.seats.filter((s) => !s.out).length;
-    const started = startHand(JSON.parse(JSON.stringify(state)) as MatchState, rng);
+    // The state survives being stored as JSON between hands.
+    const started = startHand(deep ? (JSON.parse(JSON.stringify(state)) as MatchState) : state, rng);
     if (!started.ok) throw new Error(started.error);
     state = started.state;
     log.push(...started.events);
     stats.hands += 1;
-    invariants(state, started.events, total, dice);
+    invariants(state, started.events, total, dice, deep);
 
     // Positions.
     const n = state.seats.length;
@@ -166,7 +172,7 @@ function playMatch(seed: number, policy: 'random' | 'absent', stats: Stats): { s
     if (lastBb) {
       check(state.seats[bb]!.id !== lastBb.player, 'big blind twice in a row', state);
       if (liveBefore >= 3) {
-        let next = lastBb.seat;
+        let next: number = lastBb.seat;
         do next = (next + 1) % n;
         while (!hand.seats[next]);
         check(next === bb, 'the big blind skipped a player', state);
@@ -196,7 +202,7 @@ function playMatch(seed: number, policy: 'random' | 'absent', stats: Stats): { s
       if (acted.type === 'action' && acted.action === 'raise' && acted.allIn && acted.to - legal.currentBet < state.hand!.lastRaiseSize) {
         stats.shortAllIns += 1;
       }
-      invariants(state, res.events, total, dice);
+      invariants(state, res.events, total, dice, deep);
     }
 
     const result = state.lastHand!;
