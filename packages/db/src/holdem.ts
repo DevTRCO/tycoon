@@ -5,7 +5,7 @@
  *
  * Lock order as everywhere in this package: the match row, then user rows (sorted), then the rest.
  */
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { holdemRatingDeltas } from '@tycoon/holdem';
 import { seasonId, seasonPointsForMatch } from '@tycoon/protocol';
 import type { Db } from './db';
@@ -153,6 +153,8 @@ export async function holdemLeaderboard(db: Db, limit: number = 20): Promise<Hol
       holdemWon: users.holdemWon,
     })
     .from(users)
+    // Only players with a finished Hold'em match: everybody else sits on the start rating and would fill the board.
+    .where(gt(users.holdemPlayed, 0))
     .orderBy(desc(users.holdemRating), desc(users.holdemWon), asc(users.createdAt), asc(users.id))
     .limit(n);
 }

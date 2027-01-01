@@ -1098,6 +1098,9 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         expect(await db.orm.select().from(matches)).toHaveLength(0);
         expect(await ledgerRows('a')).toHaveLength(1);
         expect((await holdemLeaderboard(db)).map((u) => u.id)).toEqual(['a', 'b', 'c']);
+        // Somebody who never played Hold'em is not on its board, whatever the start rating.
+        await signup('z');
+        expect((await holdemLeaderboard(db)).map((u) => u.id)).toEqual(['a', 'b', 'c']);
         // The Tycoon ranking does not move.
         expect((await leaderboard(db)).every((u) => u.rating === START_RATING)).toBe(true);
         await expectInvariant();
