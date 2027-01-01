@@ -2,10 +2,12 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   applyAction,
-  chooseFairAction,
   chooseUltraAction,
   createMatch,
   setUltraBudget,
+  ULTRA_TUNE,
+  observeHabits,
+  type UltraHabits,
   standings,
   startNextRound,
   type Action,
@@ -13,6 +15,7 @@ import {
   type Rng,
   type Rules,
 } from '../src/index';
+import { chooseHumanAction, type HumanStyle } from './humans';
 
 export function seeded(seed: number): Rng {
   let a = seed >>> 0;
@@ -29,9 +32,23 @@ export function seeded(seed: number): Rng {
  * Who sits where. 'fair' is the stand-in for a human: it sees only its own hand and counts cards.
  * 'ultra' seats are the table's computer players: one team that sees every hand.
  */
-export type Seat = 'fair' | 'ultra' | 'probe';
-/** 'probe' plays exactly like 'fair' and is only counted apart: one seat of a table of four fair players. */
-const KINDS: Seat[] = ['fair', 'ultra', 'probe'];
+export type Seat = 'fair' | 'ultra' | 'probe' | 'patient' | 'counter' | 'oracle' | 'mixed' | 'adaptive' | 'exploiter';
+/**
+ * 'probe' plays exactly like 'fair' and is only counted apart: one seat of a table of four fair players.
+ * 'patient', 'counter' and 'oracle' are the other human stand-ins (see humans.ts); a 'mixed' seat is one
+ * of fair, patient and counter, drawn per match from the seed. An 'adaptive' seat changes its style
+ * during the match: fair in the first round and patient after it, or the other way round (by seed).
+ */
+const KINDS: Seat[] = ['fair', 'patient', 'counter', 'mixed', 'adaptive', 'oracle', 'exploiter', 'ultra', 'probe'];
+const MIX: HumanStyle[] = ['fair', 'patient', 'counter'];
+
+/** The style a seat plays in this round of this match. */
+export function styleOf(seat: Seat, seed: number, index: number, round = 1): HumanStyle {
+  const draw = ((Math.imul(seed + 1, 2654435761) + Math.imul(index + 1, 40503)) >>> 7);
+  if (seat === 'mixed') return MIX[draw % MIX.length]!;
+  if (seat === 'adaptive') return (draw % 2 === 0) === (round === 1) ? 'fair' : 'patient';
+  return seat === 'probe' || seat === 'ultra' ? 'fair' : seat;
+}
 
 export interface MatchLog {
   /** Final standing, best first. */
@@ -40,13 +57,32 @@ export interface MatchLog {
   rounds: string[][];
 }
 
+/** Measurement switch: the humans of the table do not play on each other's piles. */
+export const FRIENDS = { on: false };
+
 /** Milliseconds per ultra decision, collected when a sink is passed. */
 export type Timings = number[];
 
-export function seatAction(state: MatchState, actor: string, seats: Record<string, Seat>, timings?: Timings): Action | null {
-  if (seats[actor] !== 'ultra') return chooseFairAction(state, actor);
+export function seatAction(
+  state: MatchState,
+  actor: string,
+  seats: Record<string, Seat>,
+  timings?: Timings,
+  seed = 0,
+  habits?: UltraHabits,
+): Action | null {
   const ids = Object.keys(seats);
-  const table = { bots: ids.filter((id) => seats[id] === 'ultra'), humans: ids.filter((id) => seats[id] !== 'ultra') };
+  if (seats[actor] !== 'ultra') {
+    const style = styleOf(seats[actor]!, seed, ids.indexOf(actor), state.round);
+    const action = chooseHumanAction(style, state, actor, ids.filter((id) => seats[id] === 'ultra'), habits);
+    // Friends: a human lets the pile of another human stand unless the play would be their last.
+    const pile = state.phase === 'play' ? state.pile : null;
+    if (FRIENDS.on && action?.type === 'play' && pile && pile.by !== actor && seats[pile.by] !== 'ultra') {
+      if (action.cardIds.length < state.hands[actor]!.length) return { type: 'pass', player: actor };
+    }
+    return action;
+  }
+  const table = { bots: ids.filter((id) => seats[id] === 'ultra'), humans: ids.filter((id) => seats[id] !== 'ultra'), habits };
   if (!timings) return chooseUltraAction(state, actor, table);
   const t0 = performance.now();
   const action = chooseUltraAction(state, actor, table);
@@ -61,9 +97,13 @@ export function playMatch(
   rounds = 3,
   rules: Partial<Rules> = {},
   timings?: Timings,
+  watch?: (state: MatchState, action: Action) => void,
 ): MatchLog {
   const rng = seeded(seed);
   let state = createMatch({ players: Object.keys(seats), rules: { rounds, ...rules } }, rng);
+  // What the table server keeps per human: how they have answered piles so far.
+  let habits: UltraHabits = {};
+  const humanIds = Object.keys(seats).filter((id) => seats[id] !== 'ultra');
   for (let step = 0; step < 5000; step++) {
     if (state.phase === 'matchEnd') return { standings: standings(state), rounds: state.history };
     if (state.phase === 'roundEnd') {
@@ -73,8 +113,10 @@ export function playMatch(
       continue;
     }
     const actor = state.phase === 'play' ? state.turn! : state.pendingGives[0]!.from;
-    const action = seatAction(state, actor, seats, timings);
+    const action = seatAction(state, actor, seats, timings, seed, habits);
     if (!action) throw new Error(`${seats[actor]} seat ${actor} has no action`);
+    watch?.(state, action);
+    if (seats[actor] !== 'ultra') habits = observeHabits(habits, state, action, humanIds);
     const result = applyAction(state, action);
     if (!result.ok) throw new Error(`illegal action (${seats[actor]}, seed ${seed}): ${result.error} ${JSON.stringify(action)}`);
     state = result.state;
@@ -104,9 +146,9 @@ function emptyTally(n: number): Tally {
   const zero = () => Array.from({ length: n }, () => 0);
   return {
     matches: 0,
-    match: { fair: zero(), ultra: zero(), probe: zero() },
-    round: { fair: zero(), ultra: zero(), probe: zero() },
-    winner: { fair: 0, ultra: 0, probe: 0 },
+    match: Object.fromEntries(KINDS.map((k) => [k, zero()])) as Record<Seat, number[]>,
+    round: Object.fromEntries(KINDS.map((k) => [k, zero()])) as Record<Seat, number[]>,
+    winner: Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Seat, number>,
     timeBins: Array.from({ length: BINS }, () => 0),
     timeSum: 0,
     timeMax: 0,
@@ -162,6 +204,7 @@ export function describe(lineup: Seat[], t: Tally): string {
   for (const kind of KINDS) {
     if (count(kind) === 0) continue;
     const perMatch = t.matches * count(kind);
+    if (!t.match[kind]) continue;
     const perRound = t.round[kind].reduce((x, y) => x + y, 0);
     const avg = (row: number[], of: number) => (row.reduce((sum, v, i) => sum + v * (i + 1), 0) / Math.max(1, of)).toFixed(2);
     lines.push(
@@ -188,19 +231,29 @@ export function describe(lineup: Seat[], t: Tally): string {
   return lines.join('\n');
 }
 
-// Command line: npx tsx packages/engine/test/sim.ts <lineup: f fair, u ultra, p probe, e.g. fuuu> <matches> [seed] [--time]
+// Command line: npx tsx packages/engine/test/sim.ts <lineup: f fair, t patient, c counter, m mixed, a adaptive, o oracle, u ultra, p probe, e.g. fuuu> <matches> [seed] [--time]
 // Splits the matches over four processes; a shard runs with --shard=i/n and prints its tally as JSON.
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] === self) {
   const args = process.argv.slice(2);
   const flags = args.filter((x) => x.startsWith('--'));
   const [lineupArg = 'fuuu', matchesArg = '2000', seedArg = '1'] = args.filter((x) => !x.startsWith('--'));
-  const lineup = [...lineupArg].map((ch): Seat => (ch === 'u' ? 'ultra' : ch === 'p' ? 'probe' : 'fair'));
+  const LETTERS: Record<string, Seat> = { f: 'fair', u: 'ultra', p: 'probe', t: 'patient', c: 'counter', o: 'oracle', m: 'mixed', a: 'adaptive', x: 'exploiter' };
+  const lineup = [...lineupArg].map((ch): Seat => LETTERS[ch] ?? 'fair');
   const matches = Number(matchesArg);
   const seed = Number(seedArg);
   const timed = flags.includes('--time');
   const budgetFlag = flags.find((x) => x.startsWith('--budget='));
   if (budgetFlag) setUltraBudget(Number(budgetFlag.slice(9)));
+  // --tune=fixed:0,friends:0,team:0 is the bot before it read its opponents (see ULTRA_TUNE).
+  const tuneFlag = flags.find((x) => x.startsWith('--tune='));
+  if (tuneFlag) {
+    for (const part of tuneFlag.slice(7).split(',')) {
+      const [key, value] = part.split(':');
+      (ULTRA_TUNE as Record<string, number>)[key!] = Number(value);
+    }
+  }
+  if (flags.includes('--friends')) FRIENDS.on = true;
   const shardFlag = flags.find((x) => x.startsWith('--shard='));
   if (shardFlag) {
     const [i, n] = shardFlag.slice(8).split('/').map(Number);
@@ -219,6 +272,17 @@ if (process.argv[1] === self) {
           child.on('close', (code) => (code === 0 ? resolve(JSON.parse(text) as Tally) : reject(new Error(`shard ${i} failed`))));
         }),
     );
-    Promise.all(runs).then((parts) => console.log(describe(lineup, merge(parts))));
+    Promise.all(runs).then((parts) => {
+      const t = merge(parts);
+      if (!flags.includes('--brief')) return console.log(describe(lineup, t));
+      // One line: how often a human finishes a round first, how often a bot wins the match.
+      const rounds = t.round.ultra.reduce((x, y) => x + y, 0) / Math.max(1, lineup.filter((x) => x === 'ultra').length);
+      const humanFirst = rounds - t.round.ultra[0]!;
+      const humanLast = rounds - t.round.ultra[lineup.length - 1]!;
+      console.log(
+        `${lineupArg} n=${t.matches}  human first in round ${pct(humanFirst, rounds)}  human last in round ${pct(humanLast, rounds)}  bots win match ${pct(t.winner.ultra, t.matches)}` +
+          (t.decisions ? `  mean ${(t.timeSum / t.decisions).toFixed(2)} ms max ${t.timeMax.toFixed(1)}` : ''),
+      );
+    });
   }
 }

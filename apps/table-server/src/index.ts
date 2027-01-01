@@ -6,6 +6,7 @@ import {
   chooseFairAction,
   chooseUltraAction,
   createMatch,
+  observeHabits,
   shuffle,
   standings,
   startNextRound,
@@ -16,6 +17,7 @@ import {
   type PlayerId,
   type Result,
   type Rng,
+  type UltraHabits,
 } from '@tycoon/engine';
 import {
   CLOSE_BAD_TICKET,
@@ -97,6 +99,11 @@ interface TableData {
   emptySince: number | null;
   /** What each human did in the running match; sent along when it is settled, for goals. */
   stats: Record<PlayerId, MatchStats>;
+  /**
+   * How each human seat has answered piles lately (see `observeHabits`): the bots read their
+   * opponents from it. Kept from match to match while the table lives.
+   */
+  habits: UltraHabits;
 }
 
 const BOT_DELAY_MS = 1350;
@@ -205,6 +212,7 @@ export class Table extends DurableObject<Env> {
             level: parseLevel(stored.level),
             rating: stored.rating ?? null,
             stats: stored.stats ?? {},
+            habits: stored.habits ?? {},
           }
         : null;
     }
@@ -259,6 +267,7 @@ export class Table extends DurableObject<Env> {
         emptySince: null,
         left: [],
         stats: {},
+        habits: {},
       };
       this.data = data;
     } else {
@@ -388,13 +397,12 @@ export class Table extends DurableObject<Env> {
       return this.afterChange(data, []);
     }
 
-    const result: Result =
-      msg.type === 'next'
-        ? startNextRound(match, rng)
-        : msg.type === 'pass'
-          ? applyAction(match, { type: 'pass', player: pid })
-          : applyAction(match, { type: msg.type, player: pid, cardIds: msg.cardIds });
+    const action: Action | null =
+      msg.type === 'next' ? null : msg.type === 'pass' ? { type: 'pass', player: pid } : { type: msg.type, player: pid, cardIds: msg.cardIds };
+    const result: Result = action ? applyAction(match, action) : startNextRound(match, rng);
     if (!result.ok) return this.send(ws, { type: 'error', code: result.error });
+    // The bots learn the player's style from every move that was legal.
+    if (action && data.humans.some((h) => h.id === pid)) data.habits = observeHabits(data.habits, match, action, data.humans.map((h) => h.id));
     await this.advance(data, result);
   }
 
@@ -443,6 +451,8 @@ export class Table extends DurableObject<Env> {
     data.bots = bots;
     data.left = [];
     data.stats = Object.fromEntries(data.humans.map((h) => [h.id, emptyStats()]));
+    // Only the players at the table are remembered.
+    data.habits = Object.fromEntries(data.humans.filter((h) => data.habits[h.id]).map((h) => [h.id, data.habits[h.id]!]));
     data.matchId = crypto.randomUUID();
     data.match = createMatch({ players: shuffle(players, rng), rules: { rounds: data.rounds } }, rng);
     data.settled = false;
@@ -585,6 +595,10 @@ export class Table extends DurableObject<Env> {
             )?.from;
       const action = actor ? this.botAction(data, match, actor) : null;
       result = action ? applyAction(match, action) : null;
+      // A human seat that is played for (away, out of time) keeps showing a style: the fair one.
+      if (action && result?.ok && data.humans.some((h) => h.id === actor) && !data.left.includes(actor!)) {
+        data.habits = observeHabits(data.habits, match, action, data.humans.map((h) => h.id));
+      }
     }
     if (result?.ok) await this.advance(data, result);
   }
@@ -601,6 +615,7 @@ export class Table extends DurableObject<Env> {
     return chooseUltraAction(match, actor, {
       bots: data.bots.map((b) => b.id),
       humans: data.humans.map((h) => h.id).filter((id) => !data.left.includes(id)),
+      habits: data.habits,
     });
   }
 
