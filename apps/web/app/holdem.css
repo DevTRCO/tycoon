@@ -64,6 +64,10 @@
 .h-tag.dim { background: var(--ink); color: #f3efe6b3; box-shadow: none; outline: 1.5px solid #f3efe666; outline-offset: -1.5px; }
 .h-tag.won { background: var(--gold); }
 .h-tag.eq { background: var(--ink); color: var(--gold); outline: 2px solid var(--gold); outline-offset: -2px; font-size: 14px; line-height: 17px; }
+/* Face up cards lie over the portrait: the tag moves clear of them so their ranks stay readable. */
+.h-seat:has(.h-hole.up) .h-tag { bottom: calc(100% + 6px); }
+/* A seat with a running clock shows the clock, not what it did before. */
+.h-seat:has(.h-clock) > .h-tag { display: none; }
 .h-say { position: absolute; z-index: 5; left: 50%; top: 30%; translate: -50% -50%; background: var(--red); color: var(--paper); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .05em; font-size: 16px; line-height: 19px; padding: 4px 11px; border: 2px solid var(--paper); box-shadow: 3px 3px 0 var(--ink); rotate: -5deg; white-space: nowrap; animation: say 2.5s cubic-bezier(.2, 1.6, .4, 1) both; pointer-events: none; }
 .h-seat.side-l .h-say { left: 0; translate: 0 -50%; }
 .h-seat.side-r .h-say { left: auto; right: 0; translate: 0 -50%; }
@@ -152,7 +156,8 @@
 @keyframes h-drop {
   from { translate: 0 -60px; opacity: 0; }
 }
-.h-hand-name { position: absolute; left: 50%; bottom: -3px; translate: -50% 0; z-index: 2; padding: 2px 10px; background: var(--ink); color: var(--paper); outline: 2px solid var(--paper); outline-offset: -2px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .03em; font-size: 13px; line-height: 17px; white-space: nowrap; max-width: 62cqw; overflow: hidden; text-overflow: ellipsis; }
+/* Centred under the cards; a name wider than the cards grows to the right, away from the seat plate. */
+.h-hand-name { position: absolute; left: 0; right: 0; bottom: -3px; width: max-content; margin-inline: auto; z-index: 2; padding: 2px 10px; background: var(--ink); color: var(--paper); outline: 2px solid var(--paper); outline-offset: -2px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .03em; font-size: 13px; line-height: 17px; white-space: nowrap; max-width: 62cqw; overflow: hidden; text-overflow: ellipsis; }
 .h-me .h-tools { justify-self: end; flex-direction: column; gap: 8px; }
 .h-me .toast { bottom: calc(100% + 6px); }
 .h-me:has(.emote-row) { z-index: 9; }
@@ -188,6 +193,8 @@
 
 /* Final standings and hand history. */
 .h-final .ranking li:nth-child(n + 5) { animation-delay: .57s; }
+/* The "You" mark in the chip table: dark on the light row, as in the standings. */
+.lg-tag.me-tag { background: var(--ink); color: var(--paper); }
 .h-final .ranking .lg-tag { margin-left: auto; }
 .h-final .ranking .name:has(+ .lg-tag) { margin-right: 0; }
 .h-final .ranking .me-tag + .lg-tag { margin-left: 0; }
@@ -254,6 +261,8 @@
   .h-me .h-seat.me { --pic: 36px; }
   /* No room above the top seats: what a player did lies across the foot of the portrait instead of above the seat. */
   .h-felt .h-seat .h-tag { bottom: auto; top: calc(var(--pic) - 14px); font-size: 10.5px; line-height: 14px; padding: 0 5px; }
+  /* Face up cards cover the portrait, so the tag goes under the plate; no bets lie there at a showdown. */
+  .h-felt .h-seat:has(.h-hole.up) .h-tag { top: calc(100% + 2px); bottom: auto; }
 }
 @media (max-width: 380px) {
   .h-bar { gap: 7px; }
