@@ -134,6 +134,8 @@ const SETTLE_RETRY_MAX_MS = 5 * 60_000;
 const EMPTY_TABLE_TTL_MS = 60_000;
 /** A solo report that takes longer is given up on; the table must not hang on it. */
 const SOLO_REPORT_TIMEOUT_MS = 4_000;
+/** A settle call that takes longer is tried again later; the standings do not wait on a web app that hangs. */
+const SETTLE_TIMEOUT_MS = 10_000;
 const BOT_NAMES = ['Mika', 'Juno', 'Raban', 'Lior', 'Nele', 'Oskar', 'Tamsin'];
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -212,6 +214,15 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
     return this.data;
   }
 
+  /**
+   * Does what the pending alarm is due to do. Every connect and every message sets the alarm anew,
+   * so a client that keeps sending could otherwise hold back a timer that has already run out.
+   */
+  private async catchUp(): Promise<void> {
+    const data = await this.load();
+    if (data?.alarmAt != null && Date.now() >= data.alarmAt) await this.alarm();
+  }
+
   // ---- connections --------------------------------------------------------
 
   override async fetch(request: Request): Promise<Response> {
@@ -229,6 +240,7 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
     const name = cleanName(ticket.name);
     const look = cleanLook(ticket.look) ?? undefined;
 
+    await this.catchUp();
     let data = await this.load();
     const now = Date.now();
     if (!data) {
@@ -360,6 +372,7 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
   // ---- messages -----------------------------------------------------------
 
   override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    await this.catchUp();
     const data = await this.load();
     const pid = pidOf(ws);
     const msg = typeof raw === 'string' ? parseHoldemClientMessage(raw) : null;
@@ -536,7 +549,7 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
       return;
     }
     try {
-      const result = await this.callWeb(call);
+      const result = await this.callWeb(call, SETTLE_TIMEOUT_MS);
       if (result.ok) data.rating = data.mode === 'ranked' ? (result.rating ?? null) : null;
       // Refused for good: the match goes unrecorded, and asking again would not change that.
       else console.error('holdem settle: rejected', result.error);
@@ -574,6 +587,8 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
       await this.ctx.storage.setAlarm(data.alarmAt);
       return;
     }
+    // Taken: whatever happens below sets the next one. A message arriving meanwhile must not run this twice.
+    data.alarmAt = null;
     const here = this.connected();
     const match = data.match;
 
@@ -731,8 +746,9 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
   private async schedule(data: HoldemData, here: Set<PlayerId>): Promise<void> {
     const match = data.match;
     const now = Date.now();
-    // Timers run from the last change of the game itself, not from the last connect or disconnect.
-    const due = (ms: number) => Math.max(now + 50, data.clock + ms);
+    // Timers run from the last change of the game itself, not from the last connect, disconnect or
+    // message: nothing a client sends moves them. A time already past fires at once.
+    const due = (ms: number) => data.clock + ms;
     let at: number | null = null;
     let visible = false;
     if (here.size === 0) data.emptySince ??= now;
@@ -744,13 +760,17 @@ export class HoldemTable extends DurableObject<HoldemEnv> {
 
     if (!match) {
       if (data.visibility === 'public' && data.autoStartAt) {
-        at = Math.max(now + 500, data.autoStartAt);
+        at = data.autoStartAt;
         visible = true;
       }
     } else if (data.reveal) {
       at = here.size === 0 ? unwatched(REVEAL_STEP_MS) : due(REVEAL_STEP_MS);
     } else if (match.phase === 'matchEnd') {
-      if (!data.settled) at = now + Math.min(SETTLE_RETRY_MAX_MS, SETTLE_RETRY_MS * 2 ** Math.min(data.settleAttempts, 10));
+      if (!data.settled) {
+        at = now + Math.min(SETTLE_RETRY_MAX_MS, SETTLE_RETRY_MS * 2 ** Math.min(data.settleAttempts, 10));
+        // A retry that is already waiting is not pushed back.
+        if (data.alarmAt !== null && data.alarmAt > now) at = Math.min(at, data.alarmAt);
+      }
       else if (here.size === 0) at = now + EMPTY_TABLE_TTL_MS;
     } else if (match.phase !== 'betting') {
       const pause = match.lastHand && match.lastHand.shown.length > 0 ? SHOWDOWN_PAUSE_MS : HAND_PAUSE_MS;

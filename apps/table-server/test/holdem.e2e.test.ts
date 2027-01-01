@@ -317,6 +317,25 @@ describe.skipIf(!SERVER)("hold'em table server", () => {
     for (const c of [alice, bob]) c.ws.close();
   }, 60_000);
 
+  it('does not let a player who keeps sending messages hold back their own timeout', async () => {
+    const { alice, bob } = await headsUp('h-alice-09', 'h-bob-0009', '&mode=friends&seats=2&turn=15');
+    const start = alice.state()!;
+    const [idle, other] = start.view.turn === 'h-alice-09' ? [alice, bob] : [bob, alice];
+    // Each of these makes the server set its timer again.
+    const flood = setInterval(() => idle.send({ type: 'sitIn' }), 20);
+    try {
+      const folded = await other.until(
+        (c) => c.states().find((s) => s.events.some((e) => e.type === 'action' && e.player === idle.pid)),
+        22_000,
+      );
+      expect(folded.events.find((e) => e.type === 'action')).toMatchObject({ player: idle.pid, action: 'fold' });
+      expect(Date.now()).toBeLessThan(start.deadline! + 3_000);
+    } finally {
+      clearInterval(flood);
+    }
+    for (const c of [alice, bob]) c.ws.close();
+  }, 40_000);
+
   it('blinds out a player who leaves and ranks them by bust order', async () => {
     const { id, alice, bob } = await headsUp('h-alice-04', 'h-bob-0004', '&mode=friends&seats=2&stack=1000&hands=5');
     bob.send({ type: 'leave' });
