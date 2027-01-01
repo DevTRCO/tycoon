@@ -5,8 +5,13 @@
   "durable_objects": {
     "bindings": [
       { "name": "TABLE", "class_name": "Table" },
-      { "name": "LOBBY", "class_name": "Lobby" }
+      { "name": "LOBBY", "class_name": "Lobby" },
+      { "name": "HOLDEM", "class_name": "HoldemTable" },
+      { "name": "HOLDEM_LOBBY", "class_name": "HoldemLobby" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Table", "Lobby"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Table", "Lobby"] },
+    { "tag": "v2", "new_sqlite_classes": ["HoldemTable", "HoldemLobby"] }
+  ]
 }

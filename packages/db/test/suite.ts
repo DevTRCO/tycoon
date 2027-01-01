@@ -15,16 +15,19 @@ import {
   getInventory,
   getLook,
   getMeta,
+  holdemLeaderboard,
+  holdemSeasonPoints,
   leaderboard,
   migrate,
   recordSoloMatch,
   refundMatch,
   refundStaleMatches,
+  settleHoldemMatch,
   settleMatch,
   startMatch,
 } from '../src/index';
 import type { Db } from '../src/index';
-import { goalProgress, ledger, matches, seasonProgress, userEquipped, userItems, users } from '../src/schema';
+import { goalProgress, holdemMatches, ledger, matches, seasonProgress, userEquipped, userItems, users } from '../src/schema';
 import {
   SEASON_DUPLICATE_CHIPS,
   SEASON_STEPS,
@@ -39,7 +42,7 @@ const T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 /** Empties all data tables (keeps the schema) so one database can serve many tests. */
 export async function resetData(db: Db): Promise<void> {
   await db.orm.execute(
-    sql`truncate table goal_progress, season_progress, season_claims, user_items, user_equipped, solo_matches, ledger, matches, users restart identity cascade`,
+    sql`truncate table holdem_matches, goal_progress, season_progress, season_claims, user_items, user_equipped, solo_matches, ledger, matches, users restart identity cascade`,
   );
 }
 
@@ -120,6 +123,9 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
           matchesPlayed: 0,
           matchesWon: 0,
           rating: START_RATING,
+          holdemRating: START_RATING,
+          holdemPlayed: 0,
+          holdemWon: 0,
           nextBonusAt: null,
         });
         const second = await ensureUser(db, { id: 'a', name: 'Alice' }, T0 + 1000);
@@ -1060,6 +1066,118 @@ export function defineSuite(label: string, open: () => Promise<Db>, release: (db
         expect(await chipsOf('a')).toBe(START_CHIPS - 4000);
         expect(await db.orm.select({ itemId: userItems.itemId }).from(userItems).where(eq(userItems.userId, 'a'))).toHaveLength(2);
         await expectInvariant();
+      });
+    });
+
+    describe("Texas Hold'em", () => {
+      const bots = (n: number) => Array.from({ length: n }, (_, i) => `bot-${i + 1}`);
+      const holdem = (matchId: string, standings: string[], mode: 'ranked' | 'friends' | 'solo' = 'ranked') => ({
+        matchId,
+        tableId: 'HT',
+        mode,
+        standings,
+        bots: standings.filter((id) => id.startsWith('bot-')),
+        hands: 30,
+      });
+
+      it('moves the Hold\'em rating by place in ranked, scaled to the table and never the Tycoon rating', async () => {
+        for (const id of ['a', 'b', 'c']) await signup(id);
+        // Three humans and three computer players: +30 +18 +6 -6 -18 -30 by place.
+        const result = await settleHoldemMatch(db, holdem('h1', ['a', 'bot-1', 'b', 'bot-2', 'bot-3', 'c']), T0);
+        expect(result).toEqual({
+          ok: true,
+          counted: true,
+          rating: {
+            a: { before: START_RATING, after: START_RATING + 30 },
+            b: { before: START_RATING, after: START_RATING + 6 },
+            c: { before: START_RATING, after: START_RATING - 30 },
+          },
+        });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ holdemRating: 1030, holdemPlayed: 1, holdemWon: 1, rating: START_RATING, matchesPlayed: 0, matchesWon: 0, chips: START_CHIPS });
+        expect(await getAccount(db, 'c', T0)).toMatchObject({ holdemRating: 970, holdemPlayed: 1, holdemWon: 0, rating: START_RATING, matchesPlayed: 0 });
+        expect(await db.orm.select().from(matches)).toHaveLength(0);
+        expect(await ledgerRows('a')).toHaveLength(1);
+        expect((await holdemLeaderboard(db)).map((u) => u.id)).toEqual(['a', 'b', 'c']);
+        // Somebody who never played Hold'em is not on its board, whatever the start rating.
+        await signup('z');
+        expect((await holdemLeaderboard(db)).map((u) => u.id)).toEqual(['a', 'b', 'c']);
+        // The Tycoon ranking does not move.
+        expect((await leaderboard(db)).every((u) => u.rating === START_RATING)).toBe(true);
+        await expectInvariant();
+      });
+
+      it('books a match once: a repeat answers with the stored rating changes', async () => {
+        await signup('a');
+        await signup('b');
+        const first = await settleHoldemMatch(db, holdem('h1', ['a', 'b']), T0);
+        expect(first).toMatchObject({ ok: true, counted: true, rating: { a: { after: 1030 }, b: { after: 970 } } });
+        const again = await settleHoldemMatch(db, holdem('h1', ['b', 'a']), T0 + 1000);
+        expect(again).toEqual({ ok: true, counted: false, rating: (first as { rating: unknown }).rating });
+        const both = await Promise.all([settleHoldemMatch(db, holdem('h2', ['b', 'a']), T0), settleHoldemMatch(db, holdem('h2', ['b', 'a']), T0)]);
+        expect(both.filter((r) => r.ok && r.counted)).toHaveLength(1);
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ holdemRating: 1000, holdemPlayed: 2, holdemWon: 1 });
+        expect(await getAccount(db, 'b', T0)).toMatchObject({ holdemRating: 1000, holdemPlayed: 2, holdemWon: 1 });
+        expect(await db.orm.select().from(holdemMatches)).toHaveLength(2);
+      });
+
+      it('halves the change for a single human among computer players and stops at 0', async () => {
+        await signup('a');
+        expect(await settleHoldemMatch(db, holdem('h1', ['a', ...bots(5)]), T0)).toMatchObject({ rating: { a: { before: 1000, after: 1015 } } });
+        expect(await settleHoldemMatch(db, holdem('h2', [...bots(7), 'a']), T0)).toMatchObject({ rating: { a: { before: 1015, after: 1000 } } });
+        // The middle of seven seats neither wins nor loses.
+        expect(await settleHoldemMatch(db, holdem('h3', ['bot-1', 'bot-2', 'bot-3', 'a', 'bot-4', 'bot-5', 'bot-6']), T0)).toMatchObject({ rating: { a: { before: 1000, after: 1000 } } });
+        await db.orm.update(users).set({ holdemRating: 4 }).where(eq(users.id, 'a'));
+        expect(await settleHoldemMatch(db, holdem('h4', ['bot-1', 'a']), T0)).toMatchObject({ rating: { a: { before: 4, after: 0 } } });
+        expect((await getAccount(db, 'a', T0))!.holdemPlayed).toBe(4);
+      });
+
+      it('counts friends matches without rating and records solo matches without anything else', async () => {
+        await signup('a');
+        await signup('b');
+        const before = await getAccount(db, 'a', T0);
+        expect(await settleHoldemMatch(db, holdem('s1', ['a', ...bots(3)], 'solo'), T0)).toEqual({ ok: true, counted: true, rating: null });
+        expect(await getAccount(db, 'a', T0)).toEqual(before);
+        expect((await meta('a', T0)).season.points).toBe(0);
+
+        expect(await settleHoldemMatch(db, holdem('f1', ['b', 'bot-1', 'a'], 'friends'), T0)).toEqual({ ok: true, counted: true, rating: null });
+        expect(await settleHoldemMatch(db, holdem('f1', ['b', 'bot-1', 'a'], 'friends'), T0)).toEqual({ ok: true, counted: false, rating: null });
+        expect(await getAccount(db, 'a', T0)).toMatchObject({ holdemRating: 1000, holdemPlayed: 1, holdemWon: 0 });
+        expect(await getAccount(db, 'b', T0)).toMatchObject({ holdemRating: 1000, holdemPlayed: 1, holdemWon: 1 });
+        // Season points as at a table of four, friends at half: first 12, last 5. Goals are Tycoon's and stay.
+        expect((await meta('b', T0)).season.points).toBe(12);
+        const a = await meta('a', T0);
+        expect(a.season.points).toBe(5);
+        expect([...a.goals.daily, ...a.goals.weekly].every((g) => g.progress === 0)).toBe(true);
+        expect(await db.orm.select({ id: holdemMatches.id, mode: holdemMatches.mode }).from(holdemMatches).orderBy(holdemMatches.id)).toEqual([
+          { id: 'f1', mode: 'friends' },
+          { id: 's1', mode: 'solo' },
+        ]);
+      });
+
+      it('gives ranked season points on the scale of a table of four', async () => {
+        expect([1, 2, 3, 4, 5, 6, 7, 8].map((place) => holdemSeasonPoints('ranked', place, 8))).toEqual([25, 25, 20, 20, 15, 15, 10, 10]);
+        expect([1, 2].map((place) => holdemSeasonPoints('ranked', place, 2))).toEqual([25, 10]);
+        expect(holdemSeasonPoints('solo', 1, 6)).toBe(0);
+        expect(holdemSeasonPoints('ranked', 9, 8)).toBe(0);
+        await signup('a');
+        await settleHoldemMatch(db, holdem('h1', ['a', ...bots(5)]), T0);
+        expect((await meta('a', T0)).season.points).toBe(25);
+      });
+
+      it('refuses malformed matches and skips players without an account', async () => {
+        await signup('a');
+        const bad = [
+          holdem('x', ['a']),
+          holdem('x', ['a', 'a']),
+          holdem('x', ['a', ...bots(8)]),
+          { ...holdem('x', ['a', 'bot-1']), bots: ['bot-9'] },
+          { ...holdem('x', ['a', 'bot-1']), mode: 'cash' as never },
+          { ...holdem('x', ['a', 'bot-1']), matchId: '' },
+        ];
+        for (const input of bad) expect(await settleHoldemMatch(db, input, T0)).toEqual({ ok: false, error: 'badMatch' });
+        expect(await db.orm.select().from(holdemMatches)).toHaveLength(0);
+        // A stranger in the standings is not booked; with one known human the change is still that of two humans.
+        expect(await settleHoldemMatch(db, holdem('h1', ['a', 'ghost']), T0)).toEqual({ ok: true, counted: true, rating: { a: { before: 1000, after: 1030 } } });
       });
     });
 

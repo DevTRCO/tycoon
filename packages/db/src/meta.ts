@@ -64,7 +64,8 @@ async function credit(tx: Tx, userId: string, delta: number, reason: LedgerReaso
   await tx.insert(ledger).values({ userId, delta, reason, createdAt: at });
 }
 
-async function addSeasonPoints(tx: Tx, userId: string, season: string, points: number): Promise<void> {
+/** @internal */
+export async function addSeasonPoints(tx: Tx, userId: string, season: string, points: number): Promise<void> {
   if (points <= 0) return;
   await tx
     .insert(seasonProgress)

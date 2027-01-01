@@ -57,5 +57,17 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "ALTER TABLE \"matches\" DROP CONSTRAINT \"matches_ante_positive\";",
       "ALTER TABLE \"matches\" ADD CONSTRAINT \"matches_ante_not_negative\" CHECK (\"matches\".\"ante\" >= 0);"
     ]
+  },
+  {
+    "tag": "0004_holdem",
+    "statements": [
+      "CREATE TABLE \"holdem_matches\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"table_id\" text NOT NULL,\n\t\"mode\" text NOT NULL,\n\t\"players\" jsonb NOT NULL,\n\t\"standings\" jsonb NOT NULL,\n\t\"rating\" jsonb,\n\t\"hands\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"holdem_matches_mode_valid\" CHECK (\"holdem_matches\".\"mode\" in ('ranked', 'friends', 'solo'))\n);",
+      "ALTER TABLE \"users\" ADD COLUMN \"holdem_rating\" integer DEFAULT 1000 NOT NULL;",
+      "ALTER TABLE \"users\" ADD COLUMN \"holdem_played\" integer DEFAULT 0 NOT NULL;",
+      "ALTER TABLE \"users\" ADD COLUMN \"holdem_won\" integer DEFAULT 0 NOT NULL;",
+      "CREATE INDEX \"holdem_matches_created_idx\" ON \"holdem_matches\" USING btree (\"created_at\");",
+      "CREATE INDEX \"users_holdem_rating_idx\" ON \"users\" USING btree (\"holdem_rating\" DESC NULLS LAST,\"holdem_won\" DESC NULLS LAST);",
+      "ALTER TABLE \"users\" ADD CONSTRAINT \"users_holdem_rating_non_negative\" CHECK (\"users\".\"holdem_rating\" >= 0);"
+    ]
   }
 ];

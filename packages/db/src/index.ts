@@ -34,3 +34,6 @@ export type {
 } from './meta';
 export type { Account, LeaderboardEntry, SettleMatchResult, StartMatchResult } from './ops';
 export type { LedgerReason, MatchMode, MatchPlayer, MatchStatus, RatingChange } from './schema';
+export { holdemLeaderboard, holdemSeasonPoints, settleHoldemMatch } from './holdem';
+export type { HoldemLeaderboardEntry, SettleHoldemInput, SettleHoldemResult } from './holdem';
+export type { HoldemMatchMode } from './schema';

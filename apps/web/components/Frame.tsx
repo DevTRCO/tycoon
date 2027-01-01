@@ -66,6 +66,8 @@ interface FrameProps {
   back?: string;
   home?: boolean;
   help?: boolean;
+  /** Where the help button leads; the rules of the game on screen. */
+  helpHref?: string;
   nav?: Go;
   out?: boolean;
   hud?: ReactNode;
@@ -80,7 +82,7 @@ interface FrameProps {
  * planes in the middle, plates and banners in front.
  */
 export function Frame(props: FrameProps) {
-  const { screen, headKey = screen, title, strap, tags, soon, scene, variant = 'play', back, home, help = true, nav, out, hud, main, side, foot, bar = true } = props;
+  const { screen, headKey = screen, title, strap, tags, soon, scene, variant = 'play', back, home, help = true, helpHref = '/regeln', nav, out, hud, main, side, foot, bar = true } = props;
   const root = useRef<HTMLElement>(null);
 
   // Parallax: the layers drift a little against each other with the pointer.
@@ -137,7 +139,7 @@ export function Frame(props: FrameProps) {
           </Link>
         )}
         {help && (
-          <Link href="/regeln" className="f-util help" onClick={follow('/regeln')} aria-label={en.navRules} title={en.navRules}>
+          <Link href={helpHref} className="f-util help" onClick={follow(helpHref)} aria-label={en.navRules} title={en.navRules}>
             <Icon name="help" />
           </Link>
         )}

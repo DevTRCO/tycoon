@@ -1,0 +1,348 @@
+/* ---------- Texas Hold'em ----------
+   The table: top bar, the felt with up to seven opponents around it, your own seat with your two cards,
+   the action bar. Seats, bets and flying chips are placed in percent of the felt (--x/--y on phones in
+   portrait, --wx/--wy on wide screens), so one markup serves both layouts.
+   --bs board card scale, --os shown hole cards, --ks card backs, --ms your own cards (design size 168 x 268). */
+.table.holdem {
+  --gold: #f0c45a;
+  --bs: .31; --os: .19; --ks: .125; --ms: .5; --pod: 80px; --pic: 46px;
+  --poty: 35; --spoty: 25;
+  grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 8px;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+.holdem .h-top { gap: 6px 8px; }
+.holdem .h-level { background: var(--paper); color: var(--ink); }
+.holdem .h-next { background: none; outline: 0; padding-left: 0; padding-right: 0; opacity: .85; letter-spacing: .05em; transform: none; }
+.holdem .h-help { position: relative; padding-left: 11px; padding-right: 11px; }
+.holdem .h-help::after { content: ''; position: absolute; inset: -12px -6px; }
+.holdem .h-help:hover { background: var(--paper); color: var(--ink); }
+
+.h-felt { position: relative; z-index: 2; min-height: 0; container-type: size; }
+.h-felt > * { --px: var(--x); --py: var(--y); --ox: var(--dx, 0); --oy: var(--dy, 0); }
+.h-oval { position: absolute; inset: 5% 8% 1% 8%; border-radius: 999px; border: 3px solid #0d0b14; outline: 1.5px solid #e8c9788c; outline-offset: -9px; background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 35%, #0d0b148c 100%), var(--felt, none) center / cover, #15222a; box-shadow: 0 0 0 1.5px #e8c97873, 8px 8px 0 #0d0b1499; pointer-events: none; }
+.table[data-felt='table-3'] .h-oval { background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 30%, #3b2c1680 100%), var(--felt, none) center / cover, #d9cfb8; outline-color: #6b55308c; }
+
+/* A seat: portrait, the two cards beside it, the plate with name and chips under both. */
+.h-seat { position: absolute; left: calc(var(--px) * 1%); top: calc(var(--py) * 1%); translate: -50% -50%; z-index: 2; width: var(--pod); display: grid; grid-template-columns: var(--pic) minmax(0, 1fr); grid-template-areas: 'pic hole' 'plate plate'; transition: opacity .2s, filter .2s; }
+.h-seat.me { position: relative; left: auto; top: auto; translate: none; }
+.h-pic { grid-area: pic; position: relative; width: var(--pic); height: var(--pic); border: 2px solid var(--paper); background: var(--ink); --as: var(--pic); }
+.h-pic .pic { background: none; }
+.h-pic .pic img { object-position: 50% 12%; }
+.h-plate { grid-area: plate; position: relative; display: flex; flex-direction: column; min-width: 0; padding: 2px 6px 3px; background: var(--ink); color: var(--paper); outline: 2px solid var(--paper); outline-offset: -2px; transition: background-color .15s, color .15s; }
+.h-name { font-size: 11px; line-height: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.h-stack { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 16px; line-height: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.h-blind { font-style: italic; font-size: 10px; line-height: 13px; letter-spacing: .04em; padding: 0 4px; background: var(--paper); color: var(--ink); }
+.h-blind.bb { background: var(--red); color: var(--paper); }
+.h-dealer { position: absolute; right: -11px; bottom: -4px; z-index: 2; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); box-shadow: 0 0 0 1.5px var(--paper); font: 900 italic 11px/1 var(--display); }
+.h-seat.active { z-index: 3; }
+.h-seat.active .h-plate { background: var(--gold); color: var(--ink); outline-color: var(--ink); }
+.h-seat.active .h-name { opacity: 1; }
+.h-seat.active .h-pic { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold), 0 0 0 5px var(--ink); }
+.h-seat.folded .h-pic, .h-seat.folded .h-plate { opacity: .55; }
+.h-seat.folded .h-pic .pic { filter: grayscale(1); }
+.h-seat.out .h-pic, .h-seat.out .h-plate { opacity: .34; }
+.h-seat.off .h-pic .pic { filter: grayscale(1) brightness(.7); }
+.h-seat.allin .h-plate { background: var(--red); outline-color: var(--paper); }
+.h-seat.winner .h-plate { background: var(--paper); color: var(--ink); outline-color: var(--gold); }
+.h-seat.winner .h-pic { border-color: var(--gold); }
+
+/* The clock of the player on turn sits on the corner of the portrait. */
+.h-clock { position: absolute; right: -9px; top: -9px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; color: var(--gold); }
+.h-clock svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.h-clock .t { fill: var(--ink); stroke: #f3efe640; stroke-width: 4; }
+.h-clock .r { fill: none; stroke: currentColor; stroke-width: 4; }
+.h-clock b { position: relative; color: var(--paper); font: 900 italic 12px/1 var(--display); font-variant-numeric: tabular-nums; }
+.h-clock.low { color: var(--red); animation: dial-pulse .5s ease-in-out infinite alternate; }
+.h-clock.low .t { fill: var(--paper); }
+.h-clock.low b { color: var(--red); }
+
+/* What the seat just did, on a tag over the portrait. */
+.h-tag { position: absolute; z-index: 3; bottom: calc(100% - 7px); left: 50%; translate: -50% 0; padding: 1px 7px; background: var(--paper); color: var(--ink); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .04em; font-size: 11.5px; line-height: 15px; white-space: nowrap; box-shadow: 2px 2px 0 var(--ink); animation: pop .22s cubic-bezier(.2, 1.6, .4, 1) both; }
+.h-seat.side-l .h-tag { left: 0; translate: none; }
+.h-seat.side-r .h-tag { left: auto; right: 0; translate: none; }
+.h-tag.hot { background: var(--red); color: var(--paper); }
+.h-tag.dim { background: var(--ink); color: #f3efe6b3; box-shadow: none; outline: 1.5px solid #f3efe666; outline-offset: -1.5px; }
+.h-tag.won { background: var(--gold); }
+.h-tag.eq { background: var(--ink); color: var(--gold); outline: 2px solid var(--gold); outline-offset: -2px; font-size: 14px; line-height: 17px; }
+/* Face up cards lie over the portrait: the tag moves clear of them so their ranks stay readable. */
+.h-seat:has(.h-hole.up) .h-tag { bottom: calc(100% + 6px); }
+/* A seat with a running clock shows the clock, not what it did before. */
+.h-seat:has(.h-clock) > .h-tag { display: none; }
+.h-say { position: absolute; z-index: 5; left: 50%; top: 30%; translate: -50% -50%; background: var(--red); color: var(--paper); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .05em; font-size: 16px; line-height: 19px; padding: 4px 11px; border: 2px solid var(--paper); box-shadow: 3px 3px 0 var(--ink); rotate: -5deg; white-space: nowrap; animation: say 2.5s cubic-bezier(.2, 1.6, .4, 1) both; pointer-events: none; }
+.h-seat.side-l .h-say { left: 0; translate: 0 -50%; }
+.h-seat.side-r .h-say { left: auto; right: 0; translate: 0 -50%; }
+
+/* Cards on this table. Small ones drop the picture and show rank and suit large. */
+.h-card { position: relative; display: block; flex: none; --s: var(--bs); transition: translate .2s, filter .2s; }
+.h-card .card { box-shadow: 5px 5px 0 #0d0b14b3; }
+.h-hole .card, .h-board .card { border-width: 7px; box-shadow: 9px 9px 0 #0d0b14b3; outline: 0; }
+.h-hole .card .frame, .h-hole .card .num, .h-hole .card .art, .h-hole .card .pips, .h-hole .card .idx.br,
+.h-board .card .frame, .h-board .card .num, .h-board .card .art, .h-board .card .pips, .h-board .card .idx.br { display: none; }
+.h-hole .card .idx, .h-board .card .idx { left: 0; right: 0; top: 14px; padding: 0; background: none; font-size: 112px; line-height: 1; letter-spacing: -.04em; }
+.h-hole .card .idx span, .h-board .card .idx span { font-size: 100px; line-height: .98; letter-spacing: 0; }
+.h-card.back .card { border-width: 8px; }
+.h-card.back .card.back .frame, .h-card.back .card.back .art { display: block; }
+.h-card.win { translate: 0 -9%; z-index: 1; }
+.h-card.win .card { box-shadow: 0 0 0 12px var(--gold), 12px 12px 0 12px #0d0b14; }
+.h-card.lose { filter: brightness(.42); }
+.h-card.empty { width: calc(168px * var(--s)); height: calc(268px * var(--s)); border: 1.5px dashed #f3efe640; border-radius: calc(10px * var(--s)); }
+.h-hole { grid-area: hole; position: relative; display: flex; align-items: flex-start; justify-content: flex-end; min-width: 0; padding-top: 3px; }
+.h-hole .h-card.back { --s: var(--ks); animation: h-deal var(--deal, .41s) cubic-bezier(.2, .8, .3, 1) both; animation-delay: calc((var(--di, 0) + var(--k, 0) * 6) * 44ms); }
+.h-hole .h-card.back + .h-card.back { margin-left: -7px; rotate: 8deg; }
+.h-hole.up { position: absolute; right: -2px; top: -4px; z-index: 2; gap: 2px; padding: 0; }
+.h-hole.up .h-card { --s: var(--os); animation: h-flip .3s both; }
+.h-seat.folded .h-hole { opacity: .4; }
+@keyframes h-deal {
+  from { translate: calc((50 - var(--px)) * 1cqw) calc((48 - var(--py)) * 1cqh); rotate: -40deg; opacity: 0; }
+  20% { opacity: 1; }
+}
+@keyframes h-flip {
+  from { transform: rotateY(88deg) scale(1.15); opacity: .2; }
+}
+
+/* Chips in front of a seat; they slide into the pot when the betting round is over. */
+.h-bet { position: absolute; left: calc(var(--px) * 1% + var(--ox) * 1px); top: calc(var(--py) * 1% + var(--oy) * 1px); translate: -50% -50%; z-index: 3; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; background: #0d0b14eb; color: var(--paper); border-radius: 999px; outline: 1.5px solid #f3efe680; outline-offset: -1.5px; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: translate var(--collect, .47s) cubic-bezier(.5, 0, .8, .4), opacity .2s calc(var(--collect, .47s) - .2s); animation: pop .2s cubic-bezier(.2, 1.6, .4, 1) both; }
+.holdem.collecting .h-bet { translate: calc(-50% + (50 - var(--px)) * 1cqw - var(--ox) * 1px) calc(-50% + (var(--poty) - var(--py)) * 1cqh - var(--oy) * 1px); opacity: 0; }
+.h-chip-ic { width: 16px; height: 16px; flex: none; }
+.h-chip-ic circle { fill: var(--red); stroke: var(--paper); stroke-width: 1.6; }
+.h-chip-ic path { stroke: var(--paper); stroke-width: 2.4; fill: none; }
+.h-chip-ic .in { fill: var(--paper); stroke: none; }
+
+/* The middle: pot, community cards, the announcement. */
+.h-pot { position: absolute; left: 50%; top: calc(var(--poty) * 1%); translate: -50% -50%; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.h-pot-total { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 6px; background: var(--paper); color: var(--ink); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .04em; font-size: 17px; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; transform: skewX(-8deg); box-shadow: 3px 3px 0 var(--ink); }
+.h-pot-total .h-chip-ic { width: 18px; height: 18px; }
+.h-pots { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 6px; max-width: 46cqw; }
+.h-pots li { padding: 0 6px; background: #0d0b14eb; color: var(--paper); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.h-pots b { font-variant-numeric: tabular-nums; }
+.h-board { position: absolute; left: 50%; top: 56.5%; translate: -50% -50%; z-index: 2; display: flex; gap: clamp(3px, 1cqw, 10px); }
+.h-board .h-card:not(.empty) { animation: h-flip var(--reveal, .41s) cubic-bezier(.2, .8, .3, 1) both; }
+.h-board .h-card:nth-child(2):not(.empty) { animation-delay: 132ms; }
+.h-board .h-card:nth-child(3):not(.empty) { animation-delay: 264ms; }
+.h-spot { position: absolute; left: 50%; top: calc(var(--spoty) * 1%); translate: -50% -50%; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 1px; max-width: 94cqw; padding: 4px 16px 5px; background: var(--ink); color: var(--paper); border: 2px solid var(--paper); box-shadow: 5px 5px 0 var(--red); text-align: center; pointer-events: none; animation: pop .26s cubic-bezier(.2, 1.5, .4, 1) both; }
+.h-spot b { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .03em; font-size: 20px; line-height: 23px; white-space: nowrap; }
+.h-spot span { font-size: 13px; line-height: 16px; }
+.h-spot.mine { background: var(--gold); color: var(--ink); border-color: var(--ink); box-shadow: 5px 5px 0 var(--ink); }
+.h-spot.bust { background: var(--red); }
+.h-spot.brief { animation: h-brief 2.2s both; }
+@keyframes h-brief {
+  0% { scale: .3; opacity: 0; }
+  8% { scale: 1.08; opacity: 1; }
+  12%, 86% { scale: 1; opacity: 1; }
+  100% { scale: .95; opacity: 0; }
+}
+/* A pot on its way from the middle to the winner. */
+.h-award { position: absolute; left: calc(var(--px) * 1%); top: calc(var(--py) * 1%); translate: -50% -50%; z-index: 7; display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 4px; background: var(--gold); color: var(--ink); border-radius: 999px; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 15px; line-height: 19px; white-space: nowrap; pointer-events: none; animation: h-award var(--award, .9s) cubic-bezier(.5, 0, .2, 1) both; }
+@keyframes h-award {
+  0% { translate: calc(-50% + (50 - var(--px)) * 1cqw) calc(-50% + (var(--poty) - var(--py)) * 1cqh); scale: .6; opacity: 0; }
+  14% { scale: 1.15; opacity: 1; }
+  30% { translate: calc(-50% + (50 - var(--px)) * 1cqw) calc(-50% + (var(--poty) - var(--py)) * 1cqh); scale: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Your seat: plate, the two cards large, the small tools. */
+.h-me { position: relative; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; min-height: calc(268px * var(--ms)); }
+.h-me .h-seat.me { --pod: 96px; --pic: 50px; justify-self: start; }
+.h-me .h-seat.me .h-name { font-size: 12px; line-height: 14px; }
+.h-me .h-seat.me .h-stack { font-size: 19px; line-height: 20px; }
+.h-me .h-seat.me .h-tag { left: 0; translate: none; }
+.h-me .h-seat.me .h-say { left: 0; translate: 0 -50%; }
+.h-mycards { position: relative; display: flex; gap: 6px; min-width: calc(168px * var(--ms) * 2 + 6px); min-height: calc(268px * var(--ms)); }
+.h-mycards .h-card { --s: var(--ms); animation: h-drop .3s cubic-bezier(.2, .8, .3, 1) both; }
+.h-mycards .h-card + .h-card { animation-delay: 90ms; }
+.h-mycards.none { outline: 1.5px dashed #f3efe633; outline-offset: -1.5px; }
+.h-me.folded .h-mycards .h-card { filter: brightness(.5); }
+@keyframes h-drop {
+  from { translate: 0 -60px; opacity: 0; }
+}
+/* Centred under the cards; a name wider than the cards grows to the right, away from the seat plate. */
+.h-hand-name { position: absolute; left: 0; right: 0; bottom: -3px; width: max-content; margin-inline: auto; z-index: 2; padding: 2px 10px; background: var(--ink); color: var(--paper); outline: 2px solid var(--paper); outline-offset: -2px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .03em; font-size: 13px; line-height: 17px; white-space: nowrap; max-width: 62cqw; overflow: hidden; text-overflow: ellipsis; }
+.h-me .h-tools { justify-self: end; flex-direction: column; gap: 8px; }
+.h-me .toast { bottom: calc(100% + 6px); }
+.h-me:has(.emote-row) { z-index: 9; }
+
+/* Action bar: fold, check or call, bet or raise; the sizer opens above it. */
+.h-actions { position: relative; z-index: 4; display: flex; flex-direction: column; gap: 8px; width: min(600px, 100%); margin: 0 auto; }
+.h-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr); gap: 10px; min-height: 52px; align-items: stretch; padding: 0 5px; }
+.h-bar .btn { min-height: 52px; padding: 14px 4px; font-size: 16px; line-height: 20px; letter-spacing: .03em; overflow: hidden; text-overflow: ellipsis; }
+.h-bar .btn.ghost { background: #0d0b14d9; }
+.h-bar .h-raise { background: var(--red); color: var(--paper); box-shadow: 5px 5px 0 var(--ink); }
+.h-bar .h-raise.go { outline: 3px solid var(--paper); outline-offset: -3px; }
+.h-bar.pre, .h-bar.idle { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.h-bar.idle { grid-template-columns: minmax(0, 1fr) auto; }
+.h-bar.pre .btn { padding-left: 10px; padding-right: 10px; font-size: 14px; }
+.h-bar.pre .btn[aria-pressed='true'] { background: var(--paper); color: var(--ink); }
+.h-wait { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .06em; font-size: 14px; line-height: 17px; opacity: .85; min-width: 0; }
+.h-keys { display: none; text-align: center; font-size: 12px; opacity: .6; }
+.h-sizer { display: grid; gap: 8px; padding: 8px; background: #0d0b14f2; border: 2px solid var(--paper); box-shadow: 5px 5px 0 var(--red); animation: pop .16s cubic-bezier(.2, 1.4, .4, 1) both; transform-origin: 80% 100%; }
+.h-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.h-quick button, .h-slide button { min-height: 44px; background: var(--paper); color: var(--ink); font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .04em; font-size: 14px; white-space: nowrap; }
+.h-quick button[aria-pressed='true'] { box-shadow: inset 0 -5px 0 var(--red); }
+.h-quick button.max { background: var(--red); color: var(--paper); }
+.h-slide { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; align-items: center; }
+.h-slide button { display: grid; place-items: center; }
+.h-slide button:disabled { opacity: .4; cursor: default; }
+.h-quick button:focus-visible, .h-slide button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.h-slide input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: none; }
+.h-slide input[type='range']::-webkit-slider-runnable-track { height: 12px; background: linear-gradient(90deg, var(--red) var(--fill, 0%), #f3efe640 var(--fill, 0%)); border: 2px solid var(--paper); }
+.h-slide input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 38px; margin-top: -15px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--red); }
+.h-slide input[type='range']::-moz-range-track { height: 8px; background: linear-gradient(90deg, var(--red) var(--fill, 0%), #f3efe640 var(--fill, 0%)); border: 2px solid var(--paper); }
+.h-slide input[type='range']::-moz-range-thumb { width: 20px; height: 32px; border-radius: 0; background: var(--paper); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--red); }
+.h-slide input[type='range']:focus-visible { outline: 3px solid #fff; outline-offset: 0; }
+
+/* Final standings and hand history. */
+.h-final .ranking li:nth-child(n + 5) { animation-delay: .57s; }
+/* The "You" mark in the chip table: dark on the light row, as in the standings. */
+.lg-tag.me-tag { background: var(--ink); color: var(--paper); }
+.h-final .ranking .lg-tag { margin-left: auto; }
+.h-final .ranking .name:has(+ .lg-tag) { margin-right: 0; }
+.h-final .ranking .me-tag + .lg-tag { margin-left: 0; }
+.h-rated { grid-template-columns: minmax(0, 1fr) auto; }
+.h-log ol { padding-top: 0; }
+.h-log .h-log-hand { display: block; padding: 8px 0 4px; border-bottom: 3px solid var(--ink); }
+.h-log .h-log-hand:last-child { border-bottom: 0; }
+.h-log h3 { font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .04em; font-size: 16px; line-height: 20px; }
+.h-log h3 small { font-size: 12px; letter-spacing: .08em; opacity: .7; margin-left: 6px; }
+.h-log ul { list-style: none; padding: 0; }
+.h-log ul li { padding: 3px 0; }
+.h-log ul li:last-child { border-bottom: 0; }
+.h-log li.lg-won { font-weight: 700; }
+.h-log li.lg-street { padding-top: 6px; }
+.info-rules li.next { outline: 2px solid #0d0b1466; outline-offset: -2px; }
+
+/* ---------- Hold'em: the screens around the table ---------- */
+/* Game switch on the start screen: two words, the chosen one on paper. */
+.f-game { grid-template-columns: 1fr 1fr; margin: 0 8% 0 12%; border-color: var(--paper); box-shadow: 6px 6px 0 var(--ink); }
+.f-game button { min-height: 52px; font-size: clamp(20px, 2.2vw, 26px); }
+.f-option { display: flex; flex-direction: column; gap: 6px; margin: 0 6% 0 14%; }
+.f-option .f-label { align-self: flex-start; background: var(--ink); color: var(--paper); padding: 3px 10px; transform: skewX(-8deg); }
+.f-option .f-toggle { margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.f-option.wide .f-toggle { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.f-option .f-toggle button { min-width: 0; }
+.h-room-seats li { min-height: 60px; --as: 44px; }
+.f-board-tabs { display: inline-grid; grid-template-columns: 1fr 1fr; margin: 0 0 16px; min-width: min(320px, 100%); background: var(--ink); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--red); transform: skewX(-8deg); }
+.f-board-tabs button { min-height: 44px; padding: 0 18px; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .06em; font-size: 17px; color: var(--paper); }
+.f-board-tabs button[aria-pressed='true'] { background: var(--paper); color: var(--ink); box-shadow: inset 0 -5px 0 var(--red); }
+.f-board-tabs button:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+/* Rules: the ladder of hands with five small cards each. */
+.f-rules .f-game { margin: 0 0 6px; grid-column: 1 / -1; justify-self: start; min-width: min(340px, 100%); border-color: var(--ink); }
+.f-hands { list-style: none; padding: 0; margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; counter-reset: hand; }
+.f-hands li { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'cards name' 'cards what'; align-items: center; gap: 0 14px; padding: 6px 0; border-bottom: 2px solid #0d0b1426; }
+.f-hands .f-hand-cards { grid-area: cards; display: flex; gap: 3px; }
+.f-hands .f-hand-cards b { display: grid; place-items: center; width: 30px; height: 44px; border: 2px solid var(--ink); border-radius: 4px; background: #fff8; font-family: var(--display); font-weight: 900; font-style: italic; font-size: 15px; line-height: .95; text-align: center; box-shadow: 2px 2px 0 var(--ink); }
+.f-hands .f-hand-cards b.red { color: var(--red); }
+.f-hands .f-hand-cards b i { display: block; font-style: normal; font-size: 13px; }
+.f-hands .f-hand-name { grid-area: name; align-self: end; font-family: var(--display); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .03em; font-size: 17px; line-height: 1.1; }
+.f-hands .f-hand-what { grid-area: what; align-self: start; font-size: 13.5px; line-height: 1.3; opacity: .85; }
+
+/* ---------- Hold'em: breakpoints ---------- */
+@media (max-width: 560px) {
+  .holdem .logo.small { display: none; }
+  .holdem .h-next { order: 9; flex-basis: 100%; font-size: 11px; line-height: 13px; padding-top: 0; padding-bottom: 0; margin-top: -3px; }
+  .f-game, .f-option { margin-left: 0; margin-right: 0; }
+  .f-hands { grid-template-columns: minmax(0, 1fr); }
+  .f-hands .f-hand-cards b { width: 26px; height: 40px; font-size: 14px; }
+}
+/* The open sizer takes room from the felt: board and own cards give some back so the seats stay clear. */
+@media (max-width: 760px) {
+  .table.holdem.sizing { --bs: .27; --ms: .4; }
+}
+/* Short phones: everything a size smaller so eight seats still stand clear of the board. */
+@media (max-width: 760px) and (max-height: 760px) {
+  .table.holdem { --bs: .27; --os: .17; --ks: .11; --ms: .42; --pod: 74px; --pic: 38px; gap: 6px; }
+  .h-name { font-size: 10px; line-height: 12px; }
+  .h-stack { font-size: 14px; line-height: 15px; }
+  .h-bar, .h-bar .btn { min-height: 46px; }
+  .h-bar .btn { padding-top: 11px; padding-bottom: 11px; }
+}
+@media (max-width: 760px) and (max-height: 640px) {
+  .table.holdem { --bs: .23; --os: .15; --ms: .36; --pic: 32px; }
+  .h-me .h-seat.me { --pic: 36px; }
+  /* No room above the top seats: what a player did lies across the foot of the portrait instead of above the seat. */
+  .h-felt .h-seat .h-tag { bottom: auto; top: calc(var(--pic) - 14px); font-size: 10.5px; line-height: 14px; padding: 0 5px; }
+  /* Face up cards cover the portrait, so the tag goes under the plate; no bets lie there at a showdown. */
+  .h-felt .h-seat:has(.h-hole.up) .h-tag { top: calc(100% + 2px); bottom: auto; }
+}
+@media (max-width: 380px) {
+  .h-bar { gap: 7px; }
+  .h-bar .btn { font-size: 14px; letter-spacing: .01em; }
+}
+/* A short phone with the sizer open: your cards shrink to a strip and the sizer packs tight, the felt keeps its room. */
+@media (max-width: 760px) and (max-height: 700px) {
+  .table.holdem.sizing { --bs: .2; --ms: .22; --pic: 30px; gap: 4px; }
+  .table.holdem.sizing .h-next { display: none; }
+  .table.holdem.sizing .h-me .h-tools { flex-direction: row; }
+  .table.holdem.sizing .h-sizer { padding: 6px; gap: 6px; }
+  .table.holdem.sizing .h-quick button, .table.holdem.sizing .h-slide button { min-height: 44px; height: 44px; }
+}
+/* Wide screens: the table lies across, seats stand on an ellipse around it. */
+@media (min-width: 761px) {
+  .table.holdem { --bs: .5; --os: .26; --ks: .19; --ms: .6; --pod: 132px; --pic: 62px; --poty: 73; --spoty: 87; gap: 10px; }
+  .h-felt > * { --px: var(--wx); --py: var(--wy); --ox: var(--wdx, 0); --oy: var(--wdy, 0); }
+  .h-oval { inset: 7% 9% 3% 9%; }
+  .h-board { top: 50%; }
+  .h-name { font-size: 13px; line-height: 16px; }
+  .h-stack { font-size: 21px; line-height: 22px; }
+  .h-plate { padding: 3px 9px 4px; }
+  .h-blind { font-size: 12px; line-height: 15px; padding: 0 5px; }
+  .h-tag { font-size: 13.5px; line-height: 18px; padding: 1px 9px; bottom: calc(100% - 9px); }
+  .h-seat.side-l .h-tag, .h-seat.side-r .h-tag { left: 50%; right: auto; translate: -50% 0; }
+  .h-seat.side-l .h-say, .h-seat.side-r .h-say { left: 50%; right: auto; translate: -50% -50%; }
+  .h-hole.up { right: -6px; top: -2px; gap: 3px; }
+  .h-hole .h-card.back + .h-card.back { margin-left: -10px; }
+  .h-dealer { width: 24px; height: 24px; font-size: 13px; }
+  .h-clock { width: 34px; height: 34px; right: -12px; top: -12px; }
+  .h-clock b { font-size: 14px; }
+  .h-bet { font-size: 17px; line-height: 22px; padding: 2px 11px 2px 5px; }
+  .h-chip-ic { width: 19px; height: 19px; }
+  .h-pot-total { font-size: 21px; line-height: 26px; padding: 3px 16px 3px 8px; }
+  .h-pots li { font-size: 13px; line-height: 19px; }
+  .h-spot b { font-size: 26px; line-height: 30px; }
+  .h-spot span { font-size: 15px; line-height: 19px; }
+  .h-award { font-size: 18px; line-height: 24px; }
+  .h-me { width: min(740px, 100%); margin: 0 auto; }
+  .h-me .h-seat.me { --pod: 150px; --pic: 72px; }
+  .h-me .h-seat.me .h-name { font-size: 14px; line-height: 17px; }
+  .h-me .h-seat.me .h-stack { font-size: 24px; line-height: 25px; }
+  .h-me .h-tools { flex-direction: row; }
+  .h-hand-name { font-size: 15px; line-height: 20px; }
+  .h-bar .btn { font-size: 18px; }
+}
+/* With room beside the action bar the sizer stands next to it, and the felt keeps its size. */
+@media (min-width: 1240px) {
+  .h-actions, .h-me { width: 560px; }
+  .h-me .h-tools { flex-direction: column; }
+  .h-sizer .h-quick button { font-size: 12px; letter-spacing: 0; }
+  .h-sizer { position: absolute; left: calc(100% + 18px); bottom: 0; width: min(320px, calc(50vw - 280px - 34px)); transform-origin: 0 100%; }
+}
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .h-keys { display: block; }
+}
+/* Laptop heights and phones lying on their side: smaller cards so the felt keeps its room. */
+@media (min-width: 761px) and (max-height: 760px) {
+  .table.holdem { --bs: .42; --os: .23; --ks: .17; --ms: .48; --pod: 118px; --pic: 52px; }
+  .h-me .h-seat.me { --pod: 132px; --pic: 58px; }
+  .h-stack { font-size: 19px; line-height: 20px; }
+}
+@media (min-width: 761px) and (max-height: 560px) {
+  .table.holdem { --bs: .3; --os: .17; --ks: .12; --ms: .34; --pod: 96px; --pic: 36px; gap: 5px; padding-top: 6px; }
+  .h-me .h-seat.me { --pod: 110px; --pic: 40px; }
+  .h-name { font-size: 11px; line-height: 13px; }
+  .h-stack { font-size: 15px; line-height: 16px; }
+  .h-keys { display: none; }
+  .h-bar, .h-bar .btn { min-height: 44px; }
+  .h-bar .btn { padding-top: 10px; padding-bottom: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .h-seat, .h-card, .h-plate { transition: none; }
+  .h-bet { transition: opacity .15s; animation: none; }
+  .holdem.collecting .h-bet { translate: -50% -50%; }
+  .h-tag, .h-hole .h-card.back, .h-hole.up .h-card, .h-board .h-card:not(.empty), .h-mycards .h-card, .h-spot, .h-sizer, .h-clock.low, .f-game, .f-option .f-toggle { animation: none; }
+  .h-spot.brief { animation: say-still 2.2s steps(1, end) both; }
+  .h-say { animation: say-still 2.5s steps(1, end) both; }
+  .h-award { animation: say-still .9s steps(1, end) both; }
+}
+
+.h-room-bots { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.h-room-bots .btn { min-height: 44px; }

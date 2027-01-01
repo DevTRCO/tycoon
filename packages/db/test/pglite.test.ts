@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { START_CHIPS, buyItem, createDb, ensureUser, equipItem, getAccount, getMeta, leaderboard, migrate, refundStaleMatches, settleMatch, startMatch } from '../src/index';
+import { START_CHIPS, buyItem, createDb, ensureUser, equipItem, getAccount, getMeta, leaderboard, migrate, refundStaleMatches, settleHoldemMatch, settleMatch, startMatch } from '../src/index';
 import { MIGRATIONS } from '../src/migrations.generated';
 import type { Db } from '../src/index';
 import { defineSuite, resetData } from './suite';
@@ -71,6 +71,42 @@ async function rewindAnteCheck(db: Db): Promise<void> {
   await db.orm.execute(sql`delete from tycoon_migrations where tag = ${MIGRATIONS[3]!.tag}`);
 }
 
+/** Takes a freshly migrated database back to before Texas Hold'em (0004). */
+async function rewindHoldem(db: Db): Promise<void> {
+  await db.orm.execute(sql`drop table holdem_matches`);
+  await db.orm.execute(sql`drop index users_holdem_rating_idx`);
+  await db.orm.execute(sql`alter table users drop constraint users_holdem_rating_non_negative`);
+  for (const column of ['holdem_rating', 'holdem_played', 'holdem_won']) {
+    await db.orm.execute(sql.raw(`alter table users drop column ${column}`));
+  }
+  await db.orm.execute(sql`delete from tycoon_migrations where tag = ${MIGRATIONS[4]!.tag}`);
+}
+
+describe("upgrading a database from before Texas Hold'em", () => {
+  it('keeps accounts and matches and starts everybody at the same Hold\'em rating', async () => {
+    const db = await createDb({ memory: true });
+    try {
+      await rewindHoldem(db);
+      await db.orm.execute(sql`insert into users (id, name, chips, matches_played, matches_won, rating) values ('u1', 'Alt', 10000, 7, 2, 1042)`);
+      await db.orm.execute(sql`insert into ledger (user_id, delta, reason) values ('u1', 10000, 'signup')`);
+      await expect(settleHoldemMatch(db, { matchId: 'h', tableId: 't', mode: 'ranked', standings: ['u1', 'bot-1'], bots: ['bot-1'] })).rejects.toThrow();
+
+      await migrate(db);
+      await migrate(db);
+
+      expect(MIGRATIONS[4]!.tag).toBe('0004_holdem');
+      expect(await getAccount(db, 'u1')).toMatchObject({ chips: 10000, matchesPlayed: 7, matchesWon: 2, rating: 1042, holdemRating: 1000, holdemPlayed: 0, holdemWon: 0 });
+      expect(await settleHoldemMatch(db, { matchId: 'h', tableId: 't', mode: 'ranked', standings: ['u1', 'bot-1'], bots: ['bot-1'] })).toMatchObject({
+        ok: true,
+        rating: { u1: { before: 1000, after: 1015 } },
+      });
+      expect(await getAccount(db, 'u1')).toMatchObject({ rating: 1042, holdemRating: 1015, holdemPlayed: 1, holdemWon: 1, matchesPlayed: 7 });
+    } finally {
+      await db.close();
+    }
+  });
+});
+
 describe('upgrading a database from before goals, season and cosmetics', () => {
   it('keeps users, ledger and matches and lets old accounts use the new features', async () => {
     const db = await createDb({ memory: true });
@@ -131,6 +167,7 @@ describe('upgrading a database that only ran the first migration', () => {
       // Put the database back to how it looked after the very first migration ...
       await rewindToSecondMigration(db);
       await rewindAnteCheck(db);
+      await rewindHoldem(db);
       await db.orm.execute(sql`drop index users_rating_idx`);
       await db.orm.execute(sql`alter table users drop constraint users_rating_non_negative`);
       await db.orm.execute(sql`alter table users drop column rating`);
