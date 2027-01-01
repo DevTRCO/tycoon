@@ -252,6 +252,12 @@
 @media (max-width: 760px) and (max-height: 640px) {
   .table.holdem { --bs: .23; --os: .15; --ms: .36; --pic: 32px; }
   .h-me .h-seat.me { --pic: 36px; }
+  /* No room above the top seats: what a player did lies across the foot of the portrait instead of above the seat. */
+  .h-felt .h-seat .h-tag { bottom: auto; top: calc(var(--pic) - 14px); font-size: 10.5px; line-height: 14px; padding: 0 5px; }
+}
+@media (max-width: 380px) {
+  .h-bar { gap: 7px; }
+  .h-bar .btn { font-size: 14px; letter-spacing: .01em; }
 }
 /* A short phone with the sizer open: your cards shrink to a strip and the sizer packs tight, the felt keeps its room. */
 @media (max-width: 760px) and (max-height: 700px) {

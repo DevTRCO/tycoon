@@ -521,7 +521,8 @@ export function HoldemTable(props: { tableId: string; visibility: Visibility; mo
         close: closeTop,
       };
 
-  const canPre = mine && betting && !myTurn && me.inHand && !me.folded && !me.allIn && !me.out && !d.runout;
+  // Only while the hand is really still being played: not under the result of a hand that is already over.
+  const canPre = mine && betting && view.phase === 'betting' && view.handNo === d.handNo && d.spot?.kind !== 'win' && !myTurn && me.inHand && !me.folded && !me.allIn && !me.out && !d.runout;
   const waitingName = turnId && turnId !== you ? nameOf(turnId) : null;
   const betLabel = !legal || !range ? '' : sized >= range.max ? H.allInAmount(chips(range.max)) : legal.canBet ? H.betAmount(chips(sized)) : H.raiseTo(chips(sized));
 
@@ -823,6 +824,14 @@ export function HoldemTable(props: { tableId: string; visibility: Visibility; mo
               <span className="h-bar-gap" aria-hidden />
             )}
           </div>
+        ) : mine && myInfo?.away && !me.out && d.phase !== 'matchEnd' ? (
+          // Sitting out comes first: the way back has to be on screen whenever it is not your turn.
+          <div className="h-bar idle">
+            <span className="h-wait">{H.sittingOut}</span>
+            <button type="button" className="btn primary" onClick={() => send({ type: 'sitIn' })}>
+              {H.sitIn}
+            </button>
+          </div>
         ) : canPre ? (
           <div className="h-bar pre" role="group" aria-label={H.preLabel}>
             <span className="h-wait">{waitingName ? H.waitingFor(waitingName) : ''}</span>
@@ -835,16 +844,7 @@ export function HoldemTable(props: { tableId: string; visibility: Visibility; mo
           </div>
         ) : (
           <div className="h-bar idle">
-            {mine && myInfo?.away && !me.out ? (
-              <>
-                <span className="h-wait">{H.sittingOut}</span>
-                <button type="button" className="btn primary" onClick={() => send({ type: 'sitIn' })}>
-                  {H.sitIn}
-                </button>
-              </>
-            ) : (
-              <span className="h-wait">{me.out ? H.watching : !betting && d.phase !== 'matchEnd' ? H.nextHand : waitingName ? H.waitingFor(waitingName) : ''}</span>
-            )}
+            <span className="h-wait">{me.out ? H.watching : !betting && d.phase !== 'matchEnd' ? H.nextHand : waitingName ? H.waitingFor(waitingName) : ''}</span>
           </div>
         )}
         <p className="h-keys" aria-hidden>
@@ -963,12 +963,14 @@ function Standings(props: { state: HoldemState; nameOf: (id: PlayerId) => string
           <Link href="/?game=holdem" className="btn ghost">
             {en.toStart}
           </Link>
-          {onQuick && (
-            <button className="btn ghost" onClick={onQuick}>
-              {en.findMatch}
-            </button>
-          )}
-          {mode === 'solo' ? (
+          {mode === 'ranked' ? (
+            // A ranked table has no room to go back to: the next match is another table.
+            onQuick && (
+              <button className="btn primary" onClick={onQuick}>
+                {en.findMatch}
+              </button>
+            )
+          ) : mode === 'solo' ? (
             <button className="btn primary" onClick={onRematch}>
               {H.again}
             </button>

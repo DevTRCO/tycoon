@@ -676,7 +676,7 @@ export const en = {
     preLabel: 'When it is your turn',
     sitOut: 'Sit out',
     sitIn: 'I am back',
-    sittingOut: 'You are sitting out. The table checks or folds for you.',
+    sittingOut: 'You are sitting out',
     keysHint: 'F fold, C check or call, R raise, Enter confirm',
     yourCards: 'Your cards',
     cardHidden: 'Face down card',

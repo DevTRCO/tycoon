@@ -35,6 +35,10 @@ export function useHoldemStage(inbox: RefObject<HoldemState[]>, inboxKey: number
   const running = useRef(false);
   const endedAt = useRef(0);
   const alive = useRef(true);
+  /** The arrival count up to which everything has been played. A message that has arrived but not started playing counts as busy too. */
+  const [playedKey, setPlayedKey] = useState(inboxKey);
+  const latestKey = useRef(inboxKey);
+  latestKey.current = inboxKey;
 
   useEffect(() => {
     alive.current = true;
@@ -55,7 +59,10 @@ export function useHoldemStage(inbox: RefObject<HoldemState[]>, inboxKey: number
   useEffect(() => {
     if (running.current) return;
     const queue = inbox.current;
-    if (!queue || !queue.length) return;
+    if (!queue || !queue.length) {
+      setPlayedKey(inboxKey);
+      return;
+    }
     const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, Math.max(0, ms)));
     const show = (next: Display) => {
       shown.current = next;
@@ -103,10 +110,13 @@ export function useHoldemStage(inbox: RefObject<HoldemState[]>, inboxKey: number
         show(fromView(msg.view, shown.current));
       }
       running.current = false;
-      if (alive.current) setBusy(false);
+      if (alive.current) {
+        setPlayedKey(latestKey.current);
+        setBusy(false);
+      }
     };
     void run();
   }, [inbox, inboxKey]);
 
-  return { display, busy, log };
+  return { display, busy: busy || playedKey !== inboxKey, log };
 }

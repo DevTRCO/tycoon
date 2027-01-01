@@ -455,9 +455,11 @@ export function logEvent(log: LogHand[], event: GameEvent): LogHand[] {
       break;
     case 'runout':
       return [...log.slice(0, -1), { ...hand, lines: [...hand.lines, ...event.hands.map((h): LogLine => ({ kind: 'shown', by: h.player, cards: h.cards, hand: null }))] }];
-    case 'shown':
-      line = { kind: 'shown', by: event.player, cards: event.cards, hand: event.hand };
-      break;
+    case 'shown': {
+      // A hand already turned face up for a runout is listed once: its line now gets the name of the hand.
+      const lines = hand.lines.filter((l) => !(l.kind === 'shown' && l.by === event.player));
+      return [...log.slice(0, -1), { ...hand, lines: [...lines, { kind: 'shown', by: event.player, cards: event.cards, hand: event.hand }] }];
+    }
     case 'mucked':
       line = { kind: 'mucked', by: event.player };
       break;
